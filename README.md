@@ -1,17 +1,17 @@
 # Azure RAG Knowledge Assistant
 
 Upload documents (PDF, Word, Excel, CSV), ask questions, get answers grounded in your files
-**with citations** (`[file.pdf, p. 7]`, `[data.xlsx, sheet Sales, rows 10–60]`, `[note.docx, section: Intro]`).
-Portfolio project — all four stages implemented, plus production hardening (Google auth,
+**with citations** (`[file.pdf, p. 7]`, `[data.xlsx, sheet Sales, rows 10-60]`, `[note.docx, section: Intro]`).
+Portfolio project - all four stages implemented, plus production hardening (Google auth,
 rate limiting, Redis caching, OpenTelemetry traces). See **Status** at the bottom.
 
 **Stack:** FastAPI + Postgres 16 (metadata) · Azure AI Search (hybrid BM25+vector) · Azure OpenAI
-(configurable chat deployment — `gpt-4o-mini` recommended for cost — + `text-embedding-3-small`
+(configurable chat deployment - `gpt-4o-mini` recommended for cost - + `text-embedding-3-small`
 embeddings) · Azure Blob · Next.js 15 + shadcn/ui.
 
 ## Preview
 
-![Assistant — main dashboard](docs/screenshot-home.png)
+![Assistant - main dashboard](docs/screenshot-home.png)
 
 ![Chat with grounded answer](docs/screenshot-chat.png)
 
@@ -38,7 +38,7 @@ flowchart TB
     Blob[("Azure Blob<br/>original files")]:::azure
     Search[("Azure AI Search<br/>hybrid BM25 + vector")]:::azure
     Emb["Azure OpenAI<br/>embeddings"]:::azure
-    ChatLLM["Azure OpenAI<br/>chat — gpt-4o-mini"]:::azure
+    ChatLLM["Azure OpenAI<br/>chat - gpt-4o-mini"]:::azure
 
     UI ==>|HTTPS| Routers
     Routers --> PG
@@ -62,7 +62,7 @@ flowchart TB
 
 ## Getting started
 
-### Step 1 — Install prerequisites
+### Step 1 - Install prerequisites
 
 | Tool | Purpose | Install |
 |------|---------|---------|
@@ -70,17 +70,17 @@ flowchart TB
 | [Git](https://git-scm.com/) | clone the repo | git-scm.com |
 | Azure account | OpenAI · AI Search · Blob | [portal.azure.com](https://portal.azure.com) |
 
-### Step 2 — Provision Azure services
+### Step 2 - Provision Azure services
 
 Follow [`docs/azure-setup.md`](docs/azure-setup.md) to create:
 
-1. **Azure OpenAI** — deploy `gpt-4o-mini` (chat) and `text-embedding-3-small` (embeddings)
-2. **Azure AI Search** — Basic SKU, note the endpoint and API key
-3. **Azure Blob Storage** — create a container called `documents`
+1. **Azure OpenAI** - deploy `gpt-4o-mini` (chat) and `text-embedding-3-small` (embeddings)
+2. **Azure AI Search** - Basic SKU, note the endpoint and API key
+3. **Azure Blob Storage** - create a container called `documents`
 
-You will get a set of keys and endpoints — you need them in the next step.
+You will get a set of keys and endpoints - you need them in the next step.
 
-### Step 3 — Clone and configure
+### Step 3 - Clone and configure
 
 ```bash
 git clone https://github.com/UnuntriDev/Azure-RAG.git
@@ -102,7 +102,7 @@ AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;...
 
 Everything else in `.env` has working defaults for local development.
 
-### Step 4 — Run
+### Step 4 - Run
 
 ```bash
 docker compose up --build
@@ -111,7 +111,7 @@ docker compose up --build
 - Frontend → http://localhost:3000
 - Backend health check → http://localhost:8000/api/health
 
-Migrations run automatically on first start. Upload a document, ask a question — done.
+Migrations run automatically on first start. Upload a document, ask a question - done.
 
 > **Port conflict?** `BACKEND_PORT=8002 docker compose up --build` then set
 > `NEXT_PUBLIC_API_URL=http://localhost:8002` in `frontend/.env.local`.
@@ -150,11 +150,11 @@ cursor-paginated: `{items: [...], next_cursor}` (pass `?cursor=` for the next pa
 | GET    | `/api/health` · `/api/ready` | liveness · readiness |
 
 When `GOOGLE_CLIENT_ID` is set, every `/api/*` route (except auth + health) requires a valid
-session — sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_token>` (curl/Postman).
+session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_token>` (curl/Postman).
 
 ## Environment variables
 
-See `.env.example` — every variable is documented inline. Summary:
+See `.env.example` - every variable is documented inline. Summary:
 
 | Group        | Keys |
 |--------------|------|
@@ -162,9 +162,9 @@ See `.env.example` — every variable is documented inline. Summary:
 | Azure OpenAI | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_API_VERSION`, `AZURE_OPENAI_CHAT_DEPLOYMENT`, `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` |
 | AI Search    | `AZURE_SEARCH_ENDPOINT`, `AZURE_SEARCH_API_KEY`, `AZURE_SEARCH_INDEX_NAME`, `AZURE_SEARCH_SEMANTIC_CONFIG` (optional) |
 | Blob         | `AZURE_STORAGE_CONNECTION_STRING`, `AZURE_STORAGE_ACCOUNT_URL`, `AZURE_STORAGE_CONTAINER` |
-| Auth (Google)| `GOOGLE_CLIENT_ID` — empty disables auth (all endpoints public) |
-| Session cookie| `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_DOMAIN` — for cross-site prod use `none` + `true` |
-| Redis        | `REDIS_URL` — empty disables caching + the queue (worker falls back to BackgroundTask) |
+| Auth (Google)| `GOOGLE_CLIENT_ID` - empty disables auth (all endpoints public) |
+| Session cookie| `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_DOMAIN` - for cross-site prod use `none` + `true` |
+| Redis        | `REDIS_URL` - empty disables caching + the queue (worker falls back to BackgroundTask) |
 | Telemetry    | `APPLICATIONINSIGHTS_CONNECTION_STRING` (optional) |
 | App          | `CORS_ORIGINS` (exact origins, no `*`), `LOG_LEVEL`, `MAX_UPLOAD_MB`, `HTTPS_REDIRECT` |
 | Frontend     | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_SHOW_TRACES` |
@@ -175,7 +175,7 @@ See `.env.example` — every variable is documented inline. Summary:
 
 Optional, off by default. Set `GOOGLE_CLIENT_ID` (backend) + `NEXT_PUBLIC_GOOGLE_CLIENT_ID`
 (frontend, same value) to require Google sign-in. The session is a verified Google ID token
-stored in an **HttpOnly cookie** (`SameSite`/`Secure` configurable) — JS never reads it, which
+stored in an **HttpOnly cookie** (`SameSite`/`Secure` configurable) - JS never reads it, which
 blocks token theft via XSS. Because auth uses cookies, `CORS_ORIGINS` must list exact frontend
 origins (`*` is rejected by browsers with credentials), and a cross-domain frontend/API needs
 `COOKIE_SAMESITE=none` + `COOKIE_SECURE=true`.
@@ -186,10 +186,10 @@ Supported formats: **PDF, Word (.docx), Excel (.xlsx), CSV**. Legacy binary `.do
 rejected with a clear message (save as `.docx`/`.xlsx`).
 
 1. Open http://localhost:3000
-2. Upload a file — the row appears with status `pending`; polling flips it `processing → indexed`.
-3. Ask a question — the answer cites sources by a format-specific location: PDF `[file.pdf, p. X]`,
-   Excel `[data.xlsx, sheet Sales, rows 10–60]`, CSV `[data.csv, rows 10–60]`, Word
-   `[note.docx, section: Intro]` — each expandable with its scored fragment.
+2. Upload a file - the row appears with status `pending`; polling flips it `processing → indexed`.
+3. Ask a question - the answer cites sources by a format-specific location: PDF `[file.pdf, p. X]`,
+   Excel `[data.xlsx, sheet Sales, rows 10-60]`, CSV `[data.csv, rows 10-60]`, Word
+   `[note.docx, section: Intro]` - each expandable with its scored fragment.
    Questions outside the documents return *"I couldn't find this information in the documents."*
    (The shipped UI is Polish: *"Nie znalazłem tej informacji w dokumentach."*)
 
@@ -200,7 +200,7 @@ azure-rag/
 ├── backend/            # FastAPI: routers, services (ingestion/retrieval/generation/agent/storage),
 │                       #   auth, worker (Redis queue), db, alembic, tests
 ├── frontend/           # Next.js 15 App Router: app/, components/, lib/api.ts, types/api.ts
-├── infra/              # Bicep IaC (Container App, Postgres, Static Web App, Key Vault) — see infra/README.md
+├── infra/              # Bicep IaC (Container App, Postgres, Static Web App, Key Vault) - see infra/README.md
 ├── .github/workflows/  # CI: backend (ruff + pytest) and frontend (lint + build)
 ├── docs/azure-setup.md # az CLI steps to provision the Azure resources
 └── docker-compose.yml  # Postgres + Redis + backend + worker + frontend
@@ -222,11 +222,11 @@ uv run --directory backend pre-commit run --all-files   # run on the whole repo
 
 All four stages implemented:
 
-- **Stage 1 — RAG** — upload → ingest → hybrid retrieval → answer with citations, end-to-end.
-- **Stage 2 — Streaming chat** — SSE token streaming, conversations, file-scoped context.
-- **Stage 3 — Agent** — LangGraph ReAct agent with `search_documents`, `compare_documents`, `calculator` tools.
-- **Stage 4 — Deployment artifacts** — Bicep IaC (`infra/`) + GitHub Actions CI/CD. Deploy-ready,
-  **not yet provisioned** — see `infra/README.md`.
+- **Stage 1 - RAG** - upload → ingest → hybrid retrieval → answer with citations, end-to-end.
+- **Stage 2 - Streaming chat** - SSE token streaming, conversations, file-scoped context.
+- **Stage 3 - Agent** - LangGraph ReAct agent with `search_documents`, `compare_documents`, `calculator` tools.
+- **Stage 4 - Deployment artifacts** - Bicep IaC (`infra/`) + GitHub Actions CI/CD. Deploy-ready,
+  **not yet provisioned** - see `infra/README.md`.
 
 **Production hardening** (on top of the four stages): Google auth with HttpOnly-cookie sessions,
 per-IP rate limiting, Redis caching + ingestion queue, OpenTelemetry traces → Application Insights,
