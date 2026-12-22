@@ -1,6 +1,6 @@
-# Azure provisioning (stage 1)
+# Azure provisioning
 
-Stage 1 talks to three live Azure services. This sets them up via **az CLI** and maps the
+The app needs three Azure services. This sets them up via **az CLI** and maps the
 outputs to `.env`. The AI Search *index* is created by app code (the indexer), so here we only
 create the *service*.
 
@@ -93,14 +93,14 @@ echo "$CONN"
 
 ## 4. Optional services (auth, cache, telemetry)
 
-All optional — the app runs without them (auth off, caching/queue off, no telemetry).
+The app runs without these: sign-in, cache, queue and telemetry are then off.
 
 **Google OAuth** (not an Azure resource → [Google Cloud Console](https://console.cloud.google.com)):
 APIs & Services → Credentials → Create OAuth client ID → *Web application*. Add your frontend
 origin (`http://localhost:3000` for dev) under *Authorized JavaScript origins*. Copy the client ID.
-→ `GOOGLE_CLIENT_ID` (backend) **and** `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (frontend) — same value.
+→ `GOOGLE_CLIENT_ID` (backend) **and** `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (frontend), with the same value.
 
-**Redis** (caching + ingestion queue) — Azure Cache for Redis:
+**Redis** (caching + ingestion queue), as Azure Cache for Redis:
 ```bash
 REDIS=rag-redis-$RANDOM
 az redis create -n $REDIS -g $RG -l $LOC --sku Basic --vm-size c0
