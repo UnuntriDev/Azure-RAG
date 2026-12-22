@@ -40,6 +40,7 @@ async def query(
         openai_client,
         settings.azure_openai_embedding_deployment,
         req.question,
+        user_id=user_id,
         semantic_config=settings.azure_search_semantic_config or None,
     )
     if chunks:

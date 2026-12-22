@@ -25,7 +25,7 @@ logger = structlog.get_logger()
 _EMBED_BATCH = 64  # chunks per embeddings request
 
 
-async def _set_status(document_id: uuid.UUID, status: str, **fields: object) -> None:
+async def set_status(document_id: uuid.UUID, status: str, **fields: object) -> None:
     async with SessionLocal() as db:
         doc = await db.get(Document, document_id)
         if doc is None:
@@ -45,6 +45,7 @@ async def ingest_document(document_id: uuid.UUID) -> None:
             logger.warning("ingest_missing_document", document_id=str(document_id))
             return
         filename = doc.filename
+        user_id = doc.user_id
         doc.status = "processing"
         await db.commit()
 
@@ -90,6 +91,7 @@ async def ingest_document(document_id: uuid.UUID) -> None:
                     {
                         "id": f"{document_id}_{c.chunk_index}",
                         "document_id": str(document_id),
+                        "user_id": user_id,
                         "filename": filename,
                         "page": c.page,
                         "location": c.location,
@@ -103,11 +105,9 @@ async def ingest_document(document_id: uuid.UUID) -> None:
         finally:
             await search_client.close()
 
-        await _set_status(document_id, "indexed", chunk_count=len(chunks), error_message=None)
+        await set_status(document_id, "indexed", chunk_count=len(chunks), error_message=None)
         await invalidate_search_cache()
         log.info("ingest_done", chunks=len(chunks))
     except Exception as exc:  # noqa: BLE001 — top of the job: record failure, don't crash worker
         log.exception("ingest_failed")
-        await _set_status(
-            document_id, "failed", error_message=f"{type(exc).__name__}: {exc}"[:1000]
-        )
+        await set_status(document_id, "failed", error_message=f"{type(exc).__name__}: {exc}"[:1000])

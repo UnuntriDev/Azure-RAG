@@ -147,11 +147,13 @@ async def chat(
         try:
             yield _sse("conversation", {"id": str(conv.id)})
 
-            doc_ids = [str(d) for d in req.document_ids] if req.document_ids else None
+            doc_ids = [str(d) for d in req.document_ids] if req.document_ids is not None else None
 
             if req.agent:
                 sources_chunks: list[dict] = []
-                tools = build_tools(search, openai_client, settings, sources_chunks, doc_ids)
+                tools = build_tools(
+                    search, openai_client, settings, sources_chunks, user_id, doc_ids
+                )
                 agent = build_agent(make_chat_model(settings), tools, agent_prompt(version))
                 lc_messages = (history or []) + [{"role": "user", "content": req.question}]
 
@@ -187,6 +189,7 @@ async def chat(
                     openai_client,
                     settings.azure_openai_embedding_deployment,
                     req.question,
+                    user_id=user_id,
                     document_ids=doc_ids,
                     semantic_config=settings.azure_search_semantic_config or None,
                 )

@@ -66,8 +66,16 @@ async def invalidate_search_cache() -> int:
         return 0
 
 
-def search_key(model: str, question: str, doc_ids: list[str] | None, semantic: bool = False) -> str:
-    """Deterministic cache key for a hybrid search call."""
-    payload = f"{model}\x00{question}\x00{json.dumps(sorted(doc_ids or []))}\x00{int(semantic)}"
-    digest = hashlib.sha256(payload.encode()).hexdigest()[:24]
-    return f"search:{digest}"
+def search_key(
+    model: str,
+    question: str,
+    *,
+    user_id: str | None,
+    doc_ids: list[str] | None,
+    top_k: int,
+    semantic: bool,
+) -> str:
+    """Cache key covering everything that changes the result, including whose search it is."""
+    scope = sorted(doc_ids) if doc_ids is not None else None
+    payload = json.dumps([model, question, user_id, scope, top_k, semantic])
+    return f"search:{hashlib.sha256(payload.encode()).hexdigest()[:24]}"

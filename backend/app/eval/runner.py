@@ -41,7 +41,7 @@ async def _evaluate_one(client, search, settings, gq: GoldenQuestion, system_pro
     chat_deployment = settings.azure_openai_chat_deployment
     embedding_deployment = settings.azure_openai_embedding_deployment
 
-    chunks = await hybrid_search(search, client, embedding_deployment, gq.question)
+    chunks = await hybrid_search(search, client, embedding_deployment, gq.question, user_id=None)
     contexts = [c["content"] for c in chunks]
     answer = await generate_answer(
         client, chat_deployment, gq.question, chunks, system_prompt=system_prompt
@@ -78,7 +78,8 @@ async def run(prompt_version: str = PROMPT_VERSION) -> dict:
     client = _make_eval_client(settings)
     search = make_search_client(settings)
     try:
-        # Sequential — each question fans out to ~6 metric calls; parallelising both layers hits rate limits.
+        # Sequential: each question fans out to ~6 metric calls, and running both layers
+        # in parallel hits rate limits.
         rows = [await _evaluate_one(client, search, settings, gq, system_prompt) for gq in GOLDEN]
     finally:
         await client.close()

@@ -14,16 +14,44 @@ from app.services.ingestion.embedder import embed_texts
 TOP_K = 5
 
 
+def _build_filter(user_id: str | None, document_ids: list[str] | None) -> str | None:
+    clauses: list[str] = []
+    if user_id is not None:
+        owner = user_id.replace("'", "''")  # OData string escaping
+        clauses.append(f"user_id eq '{owner}'")
+    if document_ids is not None:
+        ids = " or ".join(f"document_id eq '{did}'" for did in document_ids)
+        clauses.append(f"({ids})")
+    return " and ".join(clauses) or None
+
+
 async def hybrid_search(
     search_client: SearchClient,
     openai_client: AsyncAzureOpenAI,
     embedding_deployment: str,
     question: str,
+    *,
+    user_id: str | None,
     top_k: int = TOP_K,
     document_ids: list[str] | None = None,
     semantic_config: str | None = None,
 ) -> list[dict]:
-    key = search_key(embedding_deployment, question, document_ids, bool(semantic_config))
+    """Return the best chunks among the caller's own documents.
+
+    user_id has no default on purpose: a caller must decide whose documents are searched.
+    None means auth is disabled, so the index has a single tenant.
+    """
+    if document_ids is not None and not document_ids:
+        return []
+
+    key = search_key(
+        embedding_deployment,
+        question,
+        user_id=user_id,
+        doc_ids=document_ids,
+        top_k=top_k,
+        semantic=bool(semantic_config),
+    )
     cached = await get_cached(key)
     if cached is not None:
         return cached
@@ -33,15 +61,10 @@ async def hybrid_search(
         vector=query_vector, k_nearest_neighbors=top_k, fields="embedding"
     )
 
-    odata_filter: str | None = None
-    if document_ids:
-        clauses = " or ".join(f"document_id eq '{did}'" for did in document_ids)
-        odata_filter = f"({clauses})"
-
     search_kwargs: dict = dict(
         search_text=question,
         vector_queries=[vector_query],
-        filter=odata_filter,
+        filter=_build_filter(user_id, document_ids),
         select=["document_id", "filename", "page", "location", "chunk_index", "content"],
         top=top_k,
     )

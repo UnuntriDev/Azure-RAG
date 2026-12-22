@@ -56,6 +56,7 @@ def build_tools(
     openai_client: AsyncAzureOpenAI,
     settings: Settings,
     sources_sink: list[dict],
+    user_id: str | None,
     document_ids: list[str] | None = None,
 ) -> list[StructuredTool]:
     embedding_deployment = settings.azure_openai_embedding_deployment
@@ -69,6 +70,7 @@ def build_tools(
             openai_client,
             embedding_deployment,
             query,
+            user_id=user_id,
             document_ids=document_ids,
             semantic_config=semantic_config,
         )
@@ -83,6 +85,7 @@ def build_tools(
             openai_client,
             embedding_deployment,
             query_a,
+            user_id=user_id,
             document_ids=document_ids,
             semantic_config=semantic_config,
         )
@@ -91,6 +94,7 @@ def build_tools(
             openai_client,
             embedding_deployment,
             query_b,
+            user_id=user_id,
             document_ids=document_ids,
             semantic_config=semantic_config,
         )

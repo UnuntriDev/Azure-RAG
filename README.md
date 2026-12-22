@@ -180,6 +180,9 @@ blocks token theft via XSS. Because auth uses cookies, `CORS_ORIGINS` must list 
 origins (`*` is rejected by browsers with credentials), and a cross-domain frontend/API needs
 `COOKIE_SAMESITE=none` + `COOKIE_SECURE=true`.
 
+With sign-in on, every search is limited to the caller's own documents. Files indexed before this
+rule existed, or while sign-in was off, have no owner in the search index: upload them again.
+
 ## Adding your first document
 
 Supported formats: **PDF, Word (.docx), Excel (.xlsx), CSV**. Legacy binary `.doc`/`.xls` are

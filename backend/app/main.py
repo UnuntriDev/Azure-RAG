@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 import structlog
@@ -8,7 +9,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
 from app.auth import AUTH_ENABLED
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.logging_config import configure_logging
 from app.middleware import CorrelationIdMiddleware, SecurityHeadersMiddleware
 from app.observability.telemetry import setup_telemetry
@@ -17,9 +18,22 @@ from app.routers import auth_routes, chat, documents, health, prompts, query, tr
 from app.services.cache import close_redis, init_redis
 from app.services.ingestion.embedder import make_openai_client
 from app.services.storage.blob import make_blob_service_client
-from app.services.storage.search import make_search_client
+from app.services.storage.search import ensure_index, make_index_client, make_search_client
 
 logger = structlog.get_logger()
+
+
+async def _prepare_search_index(settings: Settings) -> None:
+    """Searches filter by owner, which fails on an index created without that field."""
+    if not settings.azure_search_endpoint:
+        return
+    client = make_index_client(settings)
+    try:
+        await asyncio.wait_for(ensure_index(client, settings.azure_search_index_name), timeout=15)
+    except Exception as exc:
+        logger.warning("search_index_not_ready", error=str(exc))
+    finally:
+        await client.close()
 
 
 @asynccontextmanager
@@ -40,6 +54,8 @@ async def lifespan(app: FastAPI):
         redis_ok = bool(settings.redis_url)
     except Exception:
         pass  # Redis not required — app works without it
+
+    await _prepare_search_index(settings)
 
     blob_client = make_blob_service_client(settings)
     search_client = make_search_client(settings)

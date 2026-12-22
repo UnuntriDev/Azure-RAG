@@ -11,7 +11,8 @@ class ChatRequest(BaseModel):
     agent: bool = True
     # Answer-style prompt version (see prompts.PROMPT_VERSIONS); falls back to default if unknown.
     prompt_version: str = "v1"
-    # Optional list of document UUIDs to scope retrieval — None means search all documents.
+    # Limits retrieval to these documents. None searches all of the caller's documents,
+    # an empty list searches none.
     document_ids: list[uuid.UUID] | None = None
 
 
