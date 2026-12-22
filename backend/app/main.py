@@ -42,10 +42,6 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
 
     ai_ok = setup_telemetry(settings.applicationinsights_connection_string)
-    if ai_ok:
-        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-
-        FastAPIInstrumentor.instrument_app(app)
 
     redis_ok = False
     try:
@@ -70,6 +66,14 @@ async def lifespan(app: FastAPI):
     await blob_client.close()
     await close_redis()
     logger.info("shutdown")
+
+
+def _trace_requests(app: FastAPI) -> None:
+    """Has to run before startup: by then the middleware stack is built and stays as it is."""
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+
+    # Without exclude_spans every streamed piece of an answer would be a span of its own.
+    FastAPIInstrumentor.instrument_app(app, exclude_spans=["receive", "send"])
 
 
 def create_app() -> FastAPI:
@@ -100,6 +104,9 @@ def create_app() -> FastAPI:
     app.include_router(chat.router)
     app.include_router(prompts.router)
     app.include_router(traces.router)
+
+    if settings.applicationinsights_connection_string:
+        _trace_requests(app)
     return app
 
 
