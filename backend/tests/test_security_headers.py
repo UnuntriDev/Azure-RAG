@@ -50,11 +50,13 @@ async def test_https_redirect_when_enabled():
         settings.azure_storage_container = "documents"
         mock_settings.return_value = settings
 
-        from app.middleware import SecurityHeadersMiddleware
+        from httpx import ASGITransport
+        from httpx import AsyncClient as AC
         from starlette.applications import Starlette
         from starlette.responses import PlainTextResponse
         from starlette.routing import Route
-        from httpx import ASGITransport, AsyncClient as AC
+
+        from app.middleware import SecurityHeadersMiddleware
 
         async def homepage(request):
             return PlainTextResponse("ok")

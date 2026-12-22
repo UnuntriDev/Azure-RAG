@@ -1,7 +1,7 @@
 """Google OAuth2 authentication via ID token verification.
 
 Enable by setting GOOGLE_CLIENT_ID.
-Leave empty for local dev — every request is allowed as anonymous.
+Leave it empty for local dev: every request is then allowed as anonymous.
 
 Supports two credential sources (checked in order):
 1. HttpOnly session cookie (set by POST /api/auth/login)
@@ -32,7 +32,7 @@ _transport = google_requests.Request()
 
 async def _try_verify(token: str) -> dict | None:
     """Verify a Google ID token → claims, or None if it doesn't validate. The single
-    verification primitive — every code path (dependency, login, me) goes through here."""
+    place that verifies tokens: the dependency, login and /me all go through here."""
     try:
         return await run_in_threadpool(
             id_token.verify_oauth2_token,
@@ -48,7 +48,10 @@ async def verify_id_token(token: str) -> dict:
     """Verify a token, raising HTTP 401 on failure. Used by the auth router."""
     payload = await _try_verify(token)
     if payload is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sesja wygasła lub jest nieprawidłowa. Zaloguj się ponownie.",
+        )
     return payload
 
 
@@ -58,7 +61,7 @@ async def _verify_google_token(
 ) -> dict | None:
     if not AUTH_ENABLED:
         return None
-    # Try every credential source — a stale/expired cookie must not shadow a valid
+    # Try every credential source: a stale or expired cookie must not shadow a valid
     # Bearer header (curl/Postman) and vice-versa.
     candidates: list[str] = []
     cookie = request.cookies.get(SESSION_COOKIE)
@@ -67,12 +70,17 @@ async def _verify_google_token(
     if credentials:
         candidates.append(credentials.credentials)
     if not candidates:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Zaloguj się, aby kontynuować."
+        )
     for token in candidates:
         payload = await _try_verify(token)
         if payload is not None:
             return payload
-    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Sesja wygasła lub jest nieprawidłowa. Zaloguj się ponownie.",
+    )
 
 
 def auth_deps() -> list:

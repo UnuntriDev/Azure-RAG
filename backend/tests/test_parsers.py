@@ -1,9 +1,8 @@
-"""Tests for document parsers — validate_upload + parse functions."""
+"""Tests for upload validation and the document parsers."""
 
 import pytest
 
 from app.services.ingestion.parsers import (
-    ParsedSegment,
     _ext,
     _render_rows,
     parse_csv,
@@ -11,7 +10,6 @@ from app.services.ingestion.parsers import (
     parse_pdf,
     validate_upload,
 )
-
 
 # ── _ext ──
 
@@ -101,7 +99,7 @@ class TestRenderRows:
 
 class TestParseCsv:
     def test_simple(self):
-        data = "Imie,Wiek\nAlice,30\nBob,25".encode()
+        data = b"Imie,Wiek\nAlice,30\nBob,25"
         segments = parse_csv(data)
         assert len(segments) >= 1
         assert segments[0].page == 1
@@ -109,7 +107,7 @@ class TestParseCsv:
         assert "Imie: Alice" in segments[0].text
 
     def test_semicolon_delimiter(self):
-        data = "A;B\n1;2\n3;4".encode()
+        data = b"A;B\n1;2\n3;4"
         segments = parse_csv(data)
         assert len(segments) >= 1
         assert "A: 1" in segments[0].text
@@ -141,7 +139,7 @@ class TestParsePdf:
 
 class TestParseDocument:
     def test_csv_dispatch(self):
-        data = "X,Y\n1,2".encode()
+        data = b"X,Y\n1,2"
         segments = parse_document("file.csv", data)
         assert len(segments) >= 1
 
@@ -159,7 +157,8 @@ def _make_minimal_pdf(text: str) -> bytes:
         f"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
         f"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
         f"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]"
-        f"/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>endobj\n"
+        f"/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1"
+        f"/BaseFont/Helvetica>>>>>>>>endobj\n"
         f"4 0 obj<</Length {content_length}>>\nstream\n{content}\nendstream\nendobj\n"
         f"xref\n0 5\n"
         f"0000000000 65535 f \n"

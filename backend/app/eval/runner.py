@@ -23,7 +23,7 @@ from app.services.storage.search import make_search_client
 
 
 def _make_eval_client(settings: Settings) -> AsyncAzureOpenAI:
-    # generous retries — eval fires many judge calls and hits limited-tier 429s
+    # Many retries: one run makes dozens of judge calls and hits the rate limit of small tiers.
     return AsyncAzureOpenAI(
         azure_endpoint=settings.azure_openai_endpoint,
         api_key=settings.azure_openai_api_key,
@@ -41,13 +41,13 @@ async def _evaluate_one(client, search, settings, gq: GoldenQuestion, system_pro
     chat_deployment = settings.azure_openai_chat_deployment
     embedding_deployment = settings.azure_openai_embedding_deployment
 
-    chunks = await hybrid_search(search, client, embedding_deployment, gq.question)
+    chunks = await hybrid_search(search, client, embedding_deployment, gq.question, user_id=None)
     contexts = [c["content"] for c in chunks]
     answer = await generate_answer(
         client, chat_deployment, gq.question, chunks, system_prompt=system_prompt
     )
 
-    # Sequential — parallel metric calls burst past the rate limit.
+    # Sequential: parallel metric calls burst past the rate limit.
     faith = await metrics.faithfulness(client, chat_deployment, answer, contexts)
     ans_rel = await metrics.answer_relevancy(
         client, embedding_deployment, chat_deployment, gq.question, answer
@@ -78,7 +78,8 @@ async def run(prompt_version: str = PROMPT_VERSION) -> dict:
     client = _make_eval_client(settings)
     search = make_search_client(settings)
     try:
-        # Sequential — each question fans out to ~6 metric calls; parallelising both layers hits rate limits.
+        # Sequential: each question fans out to ~6 metric calls, and running both layers
+        # in parallel hits rate limits.
         rows = [await _evaluate_one(client, search, settings, gq, system_prompt) for gq in GOLDEN]
     finally:
         await client.close()
@@ -117,11 +118,11 @@ async def compare(versions: list[str]) -> None:
     best = versions[means.index(max(means))]
     print("-" * len(header))
     print(f"{'ŚREDNIA ŁĄCZNA':<20}" + "".join(f"{m:>10.3f}" for m in means))
-    print(f"\n🏆 Najlepszy: {best}")
+    print(f"\nNajwyższa średnia: {best}")
 
 
 def _print_summary(report: dict, out_path: Path) -> None:
-    print(f"\nEval — prompt {report['prompt_version']} — {report['num_questions']} pytań\n")
+    print(f"\nEwaluacja: prompt {report['prompt_version']}, {report['num_questions']} pytań\n")
     header = f"{'pytanie':<45} {'faith':>6} {'a_rel':>6} {'c_prec':>7} {'c_rec':>6}"
     print(header)
     print("-" * len(header))

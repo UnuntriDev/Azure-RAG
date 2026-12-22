@@ -1,21 +1,21 @@
 """SSE streaming chat. Event protocol:
-  - {"event": "conversation", "data": {"id": "..."}}        — fired once at start
-  - {"event": "tool", "data": {"name": "search_documents"}} — tool invoked (agent mode)
-  - {"event": "delta", "data": {"content": "tok"}}          — streamed token
-  - {"event": "sources", "data": [<Source>, ...]}            — after generation
-  - {"event": "done", "data": {"latency_ms": 123}}          — final
-  - {"event": "error", "data": {"detail": "..."}}           — on failure
+- {"event": "conversation", "data": {"id": "..."}}        sent once, at the start
+- {"event": "tool", "data": {"name": "search_documents"}} a tool was called (agent mode)
+- {"event": "delta", "data": {"content": "tok"}}          part of the answer
+- {"event": "sources", "data": [<Source>, ...]}            after the whole answer
+- {"event": "done", "data": {"latency_ms": 123}}          the answer is complete
+- {"event": "error", "data": {"detail": "..."}}           something failed
 """
 
-import functools
 import json
 import logging
 import time
 import uuid
 
 from azure.search.documents.aio import SearchClient
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from openai import AsyncAzureOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -24,14 +24,13 @@ from app.auth import auth_deps, get_current_user
 from app.config import Settings, get_settings
 from app.db.models import Conversation, Message, QueryLog
 from app.db.session import get_db
-from app.rate_limit import CHAT_LIMIT, limiter
 from app.dependencies import get_openai_client, get_search_client
 from app.observability.tracer import Tracer
 from app.pagination import apply_cursor, encode_cursor
+from app.rate_limit import CHAT_LIMIT, limiter
 from app.schemas.chat import ChatRequest, ConversationDetail, ConversationRead
 from app.schemas.pagination import CursorPage
 from app.schemas.query import Source
-from fastapi import Request
 from app.services.agent.graph import build_agent, make_chat_model
 from app.services.agent.prompts import agent_prompt
 from app.services.agent.tools import build_tools
@@ -43,22 +42,12 @@ from app.services.generation.prompts import (
     get_prompt,
 )
 from app.services.retrieval.retriever import hybrid_search
-from openai import AsyncAzureOpenAI
+from app.services.tokenizer import encode
 
 router = APIRouter(prefix="/api/chat", tags=["chat"], dependencies=auth_deps())
 
 MAX_HISTORY_TURNS = 10
 MAX_HISTORY_TOKENS = 3000
-
-
-@functools.cache
-def _get_encoding():
-    import tiktoken
-
-    try:
-        return tiktoken.encoding_for_model("gpt-4o-mini")
-    except KeyError:
-        return tiktoken.get_encoding("o200k_base")
 
 
 def _sse(event: str, data: dict | list | str) -> str:
@@ -68,11 +57,10 @@ def _sse(event: str, data: dict | list | str) -> str:
 
 def _history_from_messages(messages: list[Message]) -> list[dict]:
     """Convert DB messages into OpenAI format, newest first, capped by token budget."""
-    enc = _get_encoding()
     history: list[dict] = []
     total = 0
     for m in reversed(messages[-(MAX_HISTORY_TURNS * 2) :]):
-        tokens = len(enc.encode(m.content))
+        tokens = len(encode(m.content))
         if total + tokens > MAX_HISTORY_TOKENS:
             break
         history.insert(0, {"role": m.role, "content": m.content})
@@ -148,11 +136,13 @@ async def chat(
         try:
             yield _sse("conversation", {"id": str(conv.id)})
 
-            doc_ids = [str(d) for d in req.document_ids] if req.document_ids else None
+            doc_ids = [str(d) for d in req.document_ids] if req.document_ids is not None else None
 
             if req.agent:
                 sources_chunks: list[dict] = []
-                tools = build_tools(search, openai_client, settings, sources_chunks, doc_ids)
+                tools = build_tools(
+                    search, openai_client, settings, sources_chunks, user_id, doc_ids
+                )
                 agent = build_agent(make_chat_model(settings), tools, agent_prompt(version))
                 lc_messages = (history or []) + [{"role": "user", "content": req.question}]
 
@@ -184,7 +174,11 @@ async def chat(
             else:
                 ret_start = time.perf_counter()
                 chunks = await hybrid_search(
-                    search, openai_client, settings.azure_openai_embedding_deployment, req.question,
+                    search,
+                    openai_client,
+                    settings.azure_openai_embedding_deployment,
+                    req.question,
+                    user_id=user_id,
                     document_ids=doc_ids,
                     semantic_config=settings.azure_search_semantic_config or None,
                 )
@@ -272,7 +266,13 @@ async def list_conversations(
     q = select(Conversation)
     if user_id:
         q = q.where(Conversation.user_id == user_id)
-    q = apply_cursor(q, cursor=cursor, sort_column=Conversation.updated_at, id_column=Conversation.id, limit=limit + 1)
+    q = apply_cursor(
+        q,
+        cursor=cursor,
+        sort_column=Conversation.updated_at,
+        id_column=Conversation.id,
+        limit=limit + 1,
+    )
     result = await db.execute(q)
     rows = list(result.scalars().all())
 

@@ -1,11 +1,11 @@
 """Tests for HttpOnly cookie auth flow (login / logout / me + cookie-based request auth)."""
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock, AsyncMock
 from httpx import ASGITransport, AsyncClient
 
 from app.auth import SESSION_COOKIE
-
 
 FAKE_PAYLOAD = {
     "sub": "google-uid-123",

@@ -1,6 +1,6 @@
 """Tests for token-based chunker."""
 
-from app.services.ingestion.chunker import Chunk, chunk_segments
+from app.services.ingestion.chunker import chunk_segments
 from app.services.ingestion.parsers import ParsedSegment
 
 
@@ -58,3 +58,8 @@ class TestChunkSegments:
             words_0 = set(chunks[0].content.split())
             words_1 = set(chunks[1].content.split())
             assert words_0 & words_1, "Adjacent chunks should share overlapping words"
+
+    def test_special_token_in_a_document_is_plain_text(self):
+        text = "Znacznik <|endoftext|> w treści."
+        chunks = chunk_segments([ParsedSegment(text=text, page=1, location="s. 1")])
+        assert [c.content for c in chunks] == [text]

@@ -1,4 +1,4 @@
-"""Tests for build_messages (pure function — no Azure calls)."""
+"""Tests for build_messages (no Azure calls)."""
 
 from app.services.generation.generator import build_messages
 from app.services.generation.prompts import NOT_FOUND_MESSAGE, SYSTEM_PROMPT, get_prompt

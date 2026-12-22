@@ -1,23 +1,12 @@
 """Answer generation."""
 
-import functools
-
 from openai import AsyncAzureOpenAI
 
 from app.services.generation.prompts import SYSTEM_PROMPT
+from app.services.tokenizer import encode
 
-TEMPERATURE = 0.1  # low — we want grounded, repeatable answers, not creativity
+TEMPERATURE = 0.1  # low, for repeatable answers
 MAX_CONTEXT_TOKENS = 4000
-
-
-@functools.cache
-def _get_encoding():
-    import tiktoken
-
-    try:
-        return tiktoken.encoding_for_model("gpt-4o-mini")
-    except KeyError:
-        return tiktoken.get_encoding("o200k_base")
 
 
 def build_messages(
@@ -29,14 +18,13 @@ def build_messages(
 ) -> list[dict]:
     """System prompt + optional history + user turn with numbered context fragments.
 
-    Chunks are added until the token budget is exhausted — later chunks are dropped.
+    Chunks are added in order until the token budget runs out. The rest are dropped.
     """
-    enc = _get_encoding()
     context_parts: list[str] = []
     total = 0
     for i, c in enumerate(chunks, start=1):
         part = f"[{i}] ({c['filename']}, {c['location']})\n{c['content']}"
-        tokens = len(enc.encode(part))
+        tokens = len(encode(part))
         if total + tokens > max_context_tokens:
             break
         context_parts.append(part)

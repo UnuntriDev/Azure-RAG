@@ -1,6 +1,6 @@
-// Parameter file for main.bicep. Fill in the reused stage-1 service values (they come from
+// Parameter file for main.bicep. Fill in the values of the existing Azure services (they come from
 // docs/azure-setup.md outputs). Secrets are pulled from environment variables so nothing
-// secret is committed — set them in your shell before `az deployment group create`:
+// secret is committed. Set them in your shell before `az deployment group create`:
 //
 //   export PG_ADMIN_PASSWORD='...'
 //   export AZURE_OPENAI_API_KEY='...'
@@ -16,7 +16,7 @@ param staticWebAppLocation = 'westeurope'
 param postgresAdminLogin = 'ragadmin'
 param postgresAdminPassword = readEnvironmentVariable('PG_ADMIN_PASSWORD')
 
-// ── Reused stage-1 services — fill endpoints, keys come from env ──
+// ── Existing Azure services: fill in the endpoints, keys come from env ──
 param azureOpenaiEndpoint = 'https://<your-openai>.openai.azure.com/'
 param azureOpenaiApiKey = readEnvironmentVariable('AZURE_OPENAI_API_KEY')
 param azureSearchEndpoint = 'https://<your-search>.search.windows.net'

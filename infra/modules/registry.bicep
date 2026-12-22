@@ -1,6 +1,6 @@
-// Azure Container Registry — holds the backend image that the Container App pulls.
-// Admin user stays disabled; the Container App pulls via its managed identity (AcrPull),
-// which is the credential-free path we want for a portfolio "best practices" story.
+// Azure Container Registry for the backend image.
+// The admin user stays disabled: the Container App pulls with its managed identity (AcrPull),
+// so there is no registry password to store.
 
 @description('Azure region for the registry.')
 param location string
@@ -22,7 +22,7 @@ resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
   }
 }
 
-// Built-in role "AcrPull" — lets the Container App's managed identity pull images.
+// Built-in role "AcrPull": lets the managed identity pull images.
 var acrPullRoleId = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 
 resource pullRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {

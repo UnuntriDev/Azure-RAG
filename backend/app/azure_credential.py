@@ -5,7 +5,7 @@ Uses DefaultAzureCredential which auto-detects the environment:
 - Azure CLI login on developer machines
 - Environment variables (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_CLIENT_SECRET)
 
-Only instantiated when API keys are not configured — local dev with keys works unchanged.
+Only instantiated when API keys are not configured, so local dev with keys never needs it.
 """
 
 import functools

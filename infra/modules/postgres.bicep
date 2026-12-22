@@ -1,4 +1,4 @@
-// Postgres Flexible Server — metadata only, vectors in AI Search. Burstable B1ms for demo cost.
+// Postgres Flexible Server for metadata. Burstable B1ms keeps the cost low.
 
 @description('Azure region for the server.')
 param location string

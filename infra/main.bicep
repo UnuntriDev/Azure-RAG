@@ -1,5 +1,5 @@
 // Provisions hosting layer (identity, ACR, Postgres, Key Vault, Container Apps, SWA).
-// Reuses stage-1 data services (OpenAI, AI Search, Blob) passed as params.
+// The data services (OpenAI, AI Search, Blob) must already exist and are passed as params.
 // Deploy: az deployment group create -g <rg> -f infra/main.bicep -p infra/main.bicepparam
 
 targetScope = 'resourceGroup'
@@ -25,7 +25,7 @@ param postgresAdminPassword string
 
 param databaseName string = 'rag'
 
-// ── Reused stage-1 services (from docs/azure-setup.md) ──
+// ── Existing services (from docs/azure-setup.md) ──
 param azureOpenaiEndpoint string
 @secure()
 param azureOpenaiApiKey string

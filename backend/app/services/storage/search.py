@@ -1,8 +1,9 @@
-"""Azure AI Search — index definition + chunk upsert/delete.
+"""Azure AI Search: index definition, chunk upload and deletion.
 
 Index schema:
-  id (key) | document_id (filterable) | filename (filterable) | page int32 (filterable)
-  | chunk_index int32 | content (searchable, BM25) | embedding 1536-dim hnsw/cosine
+  id (key) | document_id (filterable) | user_id (filterable, owner) | filename (filterable)
+  | page int32 (filterable) | chunk_index int32 | content (searchable, BM25)
+  | embedding 1536-dim hnsw/cosine
 """
 
 from azure.core.exceptions import ResourceNotFoundError
@@ -52,10 +53,15 @@ def make_search_client(settings: Settings) -> SearchClient:
     )
 
 
+def _user_id_field() -> SearchField:
+    return SimpleField(name="user_id", type=SearchFieldDataType.String, filterable=True)
+
+
 def build_index(name: str) -> SearchIndex:
     fields = [
         SimpleField(name="id", type=SearchFieldDataType.String, key=True),
         SimpleField(name="document_id", type=SearchFieldDataType.String, filterable=True),
+        _user_id_field(),
         SimpleField(name="filename", type=SearchFieldDataType.String, filterable=True),
         SimpleField(name="page", type=SearchFieldDataType.Int32, filterable=True),
         SimpleField(name="location", type=SearchFieldDataType.String),
@@ -86,11 +92,19 @@ def build_index(name: str) -> SearchIndex:
 
 
 async def ensure_index(index_client: SearchIndexClient, name: str) -> None:
-    """Create the index if it doesn't exist (idempotent — safe to call before every ingest)."""
+    """Create the index, or add user_id to one created before search was scoped per user.
+
+    Chunks already in such an index keep user_id = null, so with auth on nobody finds them
+    until the document is uploaded again.
+    """
     try:
-        await index_client.get_index(name)
+        index = await index_client.get_index(name)
     except ResourceNotFoundError:
         await index_client.create_index(build_index(name))
+        return
+    if not any(field.name == "user_id" for field in index.fields):
+        index.fields.append(_user_id_field())
+        await index_client.create_or_update_index(index)
 
 
 async def upload_chunks(search_client: SearchClient, documents: list[dict]) -> None:
@@ -121,7 +135,7 @@ async def fetch_document_chunks(
 async def delete_document_chunks(
     search_client: SearchClient, document_id: str, chunk_count: int | None = None
 ) -> int:
-    """Delete a document's chunks. Prefers deterministic key lookup — search is racy after ingest."""
+    """Delete a document's chunks, by key when chunk_count is known (search lags after ingest)."""
     if chunk_count and chunk_count > 0:
         ids = [{"id": f"{document_id}_{i}"} for i in range(chunk_count)]
     else:

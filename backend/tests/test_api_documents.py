@@ -1,6 +1,8 @@
 """Integration tests: /api/documents endpoints."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
@@ -95,3 +97,16 @@ async def test_delete_document_pending_blocked(client: AsyncClient, db_session: 
 async def test_delete_document_not_found(client: AsyncClient):
     resp = await client.delete(f"/api/documents/{uuid.uuid4()}")
     assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("age_minutes", "expected"), [(5, 409), (60, 204)])
+async def test_only_an_abandoned_ingestion_can_be_deleted(
+    client: AsyncClient, db_session: AsyncSession, age_minutes: int, expected: int
+):
+    doc = await _insert_doc(db_session, status="processing", chunk_count=None)
+    doc.updated_at = datetime.now(UTC) - timedelta(minutes=age_minutes)
+    await db_session.commit()
+    with patch("app.routers.documents.delete_document_chunks", AsyncMock(return_value=0)):
+        resp = await client.delete(f"/api/documents/{doc.id}")
+    assert resp.status_code == expected

@@ -1,7 +1,8 @@
 """Tests for auth helpers."""
 
-from app.routers.documents import _own
 from types import SimpleNamespace
+
+from app.routers.documents import _own
 
 
 class TestOwn:

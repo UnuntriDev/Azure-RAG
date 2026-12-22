@@ -1,7 +1,7 @@
 """Cursor-based pagination helpers.
 
 Cursor format: base64(json({"ts": "<ISO timestamp>", "id": "<uuid>"}))
-Stable ordering: (sort_column DESC, id DESC) — no rows skipped on timestamp collision.
+Ordered by (sort_column DESC, id DESC), so rows sharing a timestamp are never skipped.
 """
 
 import base64
@@ -40,10 +40,8 @@ def apply_cursor(
 
     if cursor:
         ts, rid = decode_cursor(cursor)
-        # Bind the full-precision, tz-aware datetime so the comparison stays
-        # timestamptz ↔ timestamptz. The old code stringified to second
-        # precision, which silently dropped every row sharing the cursor's
-        # second (sort_column was neither < nor == the truncated value).
+        # Bind a full-precision, tz-aware datetime. Truncated to seconds it would be neither
+        # below nor equal to rows from the same second, and those rows would be dropped.
         ts_param = bindparam("cursor_ts", value=ts, type_=DateTime(timezone=True))
         query = query.where(
             or_(

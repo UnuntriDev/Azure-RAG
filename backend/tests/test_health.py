@@ -19,12 +19,3 @@ async def test_readiness_ok(client: AsyncClient):
     assert data["status"] == "ok"
     assert data["postgres"] == "ok"
     assert data["redis"] in ("ok", "not_configured")
-
-
-@pytest.mark.asyncio
-async def test_readiness_has_all_fields(client: AsyncClient):
-    resp = await client.get("/api/ready")
-    data = resp.json()
-    assert "status" in data
-    assert "postgres" in data
-    assert "redis" in data

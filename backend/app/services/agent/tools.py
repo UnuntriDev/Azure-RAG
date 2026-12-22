@@ -12,7 +12,7 @@ from openai import AsyncAzureOpenAI
 from app.config import Settings
 from app.services.retrieval.retriever import hybrid_search
 
-# Whitelist — rejects function calls, identifiers, and attribute access.
+# Anything else (calls, names, attribute access) is rejected.
 _ALLOWED_OPERATORS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -56,6 +56,7 @@ def build_tools(
     openai_client: AsyncAzureOpenAI,
     settings: Settings,
     sources_sink: list[dict],
+    user_id: str | None,
     document_ids: list[str] | None = None,
 ) -> list[StructuredTool]:
     embedding_deployment = settings.azure_openai_embedding_deployment
@@ -65,8 +66,13 @@ def build_tools(
         """Przeszukaj dokumenty użytkownika i zwróć najtrafniejsze fragmenty z cytowaniami.
         Podaj zwięzłe zapytanie opisujące szukaną informację."""
         chunks = await hybrid_search(
-            search_client, openai_client, embedding_deployment, query,
-            document_ids=document_ids, semantic_config=semantic_config,
+            search_client,
+            openai_client,
+            embedding_deployment,
+            query,
+            user_id=user_id,
+            document_ids=document_ids,
+            semantic_config=semantic_config,
         )
         sources_sink.extend(chunks)
         return _format_chunks(chunks)
@@ -75,12 +81,22 @@ def build_tools(
         """Porównaj dwa zagadnienia: pobiera fragmenty dla query_a i query_b osobno
         i zwraca je obok siebie, byś mógł je zestawić."""
         chunks_a = await hybrid_search(
-            search_client, openai_client, embedding_deployment, query_a,
-            document_ids=document_ids, semantic_config=semantic_config,
+            search_client,
+            openai_client,
+            embedding_deployment,
+            query_a,
+            user_id=user_id,
+            document_ids=document_ids,
+            semantic_config=semantic_config,
         )
         chunks_b = await hybrid_search(
-            search_client, openai_client, embedding_deployment, query_b,
-            document_ids=document_ids, semantic_config=semantic_config,
+            search_client,
+            openai_client,
+            embedding_deployment,
+            query_b,
+            user_id=user_id,
+            document_ids=document_ids,
+            semantic_config=semantic_config,
         )
         sources_sink.extend(chunks_a)
         sources_sink.extend(chunks_b)

@@ -1,4 +1,4 @@
-"""traces table (stage 3: lightweight observability)
+"""traces table (per-request timings)
 
 Revision ID: 0003
 Revises: 0002

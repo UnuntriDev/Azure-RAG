@@ -7,7 +7,7 @@ from app.schemas.analysis import DocumentAnalysis
 ANALYSIS_SYSTEM_PROMPT = (
     "Jesteś analitykiem dokumentów. Na podstawie dostarczonych fragmentów wypełnij "
     "ustrukturyzowaną analizę dokumentu po polsku. Opieraj się wyłącznie na treści "
-    "fragmentów — nie dodawaj informacji spoza nich."
+    "fragmentów. Nie dodawaj informacji spoza nich."
 )
 
 # First chunks carry the gist; capping prevents blowing the prompt window.

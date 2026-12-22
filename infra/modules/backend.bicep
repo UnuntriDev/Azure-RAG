@@ -1,4 +1,4 @@
-// FastAPI Container App. Image pulled from ACR, secrets read from Key Vault — both via managed identity.
+// FastAPI Container App. Image pulled from ACR, secrets read from Key Vault, both via managed identity.
 
 @description('Azure region.')
 param location string

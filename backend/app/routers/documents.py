@@ -1,34 +1,47 @@
 import asyncio
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from azure.search.documents.aio import SearchClient
 from azure.storage.blob.aio import BlobServiceClient
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
+from openai import AsyncAzureOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fastapi import Request
 from app.auth import auth_deps, get_current_user
 from app.config import Settings, get_settings
-from app.rate_limit import ANALYZE_LIMIT, UPLOAD_LIMIT, limiter
 from app.db.models import Document
 from app.db.session import get_db
 from app.dependencies import get_blob_service, get_openai_client, get_search_client
-from app.schemas.analysis import DocumentAnalysis
 from app.pagination import apply_cursor, encode_cursor
+from app.rate_limit import ANALYZE_LIMIT, UPLOAD_LIMIT, limiter
+from app.schemas.analysis import DocumentAnalysis
 from app.schemas.documents import DocumentRead, DocumentUploadResponse
 from app.schemas.pagination import CursorPage
-from app.services.generation.analyzer import analyze_document
-from openai import AsyncAzureOpenAI
-from app.services.ingestion.indexer import ingest_document
-from app.worker import enqueue_ingestion
-from app.services.ingestion.parsers import validate_upload
-from app.services.storage.blob import blob_name_for, delete_pdf, upload_pdf
 from app.services.cache import invalidate_search_cache
+from app.services.generation.analyzer import analyze_document
+from app.services.ingestion.indexer import ingest_document
+from app.services.ingestion.parsers import validate_upload
+from app.services.storage.blob import blob_name_for, delete_file, upload_file
 from app.services.storage.search import delete_document_chunks, fetch_document_chunks
+from app.worker import enqueue_ingestion
 
 router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=auth_deps())
+
+
+# Nothing updates a job for this long unless the process running it died.
+STALE_INGESTION = timedelta(minutes=30)
 
 
 def _own(doc: Document, user_id: str | None) -> bool:
@@ -52,13 +65,13 @@ async def upload_document(
     filename = file.filename or ""
 
     max_bytes = settings.max_upload_mb * 1024 * 1024
-    too_large = f"File exceeds {settings.max_upload_mb} MB limit"
+    too_large = f"Plik przekracza limit {settings.max_upload_mb} MB."
     if file.size is not None and file.size > max_bytes:
         raise HTTPException(status_code=413, detail=too_large)
 
     data = await file.read()
     if not data:
-        raise HTTPException(status_code=400, detail="Empty file")
+        raise HTTPException(status_code=400, detail="Plik jest pusty.")
     if len(data) > max_bytes:
         raise HTTPException(status_code=413, detail=too_large)
     error = validate_upload(filename, data)
@@ -67,7 +80,9 @@ async def upload_document(
 
     # id up-front so blob name and DB row share the same uuid
     doc_id = uuid.uuid4()
-    url = await upload_pdf(blob, settings.azure_storage_container, blob_name_for(doc_id, filename), data)
+    url = await upload_file(
+        blob, settings.azure_storage_container, blob_name_for(doc_id, filename), data
+    )
 
     db.add(Document(id=doc_id, filename=filename, blob_url=url, status="pending", user_id=user_id))
     await db.commit()
@@ -88,7 +103,9 @@ async def list_documents(
     q = select(Document)
     if user_id:
         q = q.where(Document.user_id == user_id)
-    q = apply_cursor(q, cursor=cursor, sort_column=Document.created_at, id_column=Document.id, limit=limit + 1)
+    q = apply_cursor(
+        q, cursor=cursor, sort_column=Document.created_at, id_column=Document.id, limit=limit + 1
+    )
     result = await db.execute(q)
     rows = list(result.scalars().all())
 
@@ -108,7 +125,7 @@ async def get_document(
 ) -> Document:
     doc = await db.get(Document, document_id)
     if doc is None or not _own(doc, user_id):
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Dokument nie istnieje.")
     return doc
 
 
@@ -126,7 +143,7 @@ async def analyze(
     """Structured-output analysis of one document (summary, key points, entities, questions)."""
     doc = await db.get(Document, document_id)
     if doc is None or not _own(doc, user_id):
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise HTTPException(status_code=404, detail="Dokument nie istnieje.")
     if doc.status != "indexed":
         raise HTTPException(status_code=409, detail="Dokument nie jest jeszcze zaindeksowany.")
 
@@ -153,22 +170,31 @@ async def delete_document(
 ) -> None:
     doc = await db.get(Document, document_id)
     if doc is None or not _own(doc, user_id):
-        raise HTTPException(status_code=404, detail="Document not found")
-    # Blocks race: deleting during ingest would orphan chunks in AI Search.
-    if doc.status in ("pending", "processing"):
+        raise HTTPException(status_code=404, detail="Dokument nie istnieje.")
+    # Deleting during ingest would orphan chunks in AI Search, but an abandoned job must not
+    # leave a document that can never be removed.
+    if doc.status in ("pending", "processing") and not await db.scalar(
+        select(Document.updated_at < datetime.now(UTC) - STALE_INGESTION).where(
+            Document.id == document_id
+        )
+    ):
         raise HTTPException(
             status_code=409,
-            detail="Document is still being processed. Try again once it is indexed or failed.",
+            detail="Dokument jest jeszcze przetwarzany. Spróbuj ponownie za chwilę.",
         )
     chunk_result, blob_result = await asyncio.gather(
         delete_document_chunks(search, str(document_id), doc.chunk_count),
-        delete_pdf(blob, settings.azure_storage_container, blob_name_for(document_id, doc.filename)),
+        delete_file(
+            blob, settings.azure_storage_container, blob_name_for(document_id, doc.filename)
+        ),
         return_exceptions=True,
     )
     errors = [r for r in (chunk_result, blob_result) if isinstance(r, Exception)]
     if errors:
         logging.getLogger(__name__).error("Partial delete failure for %s: %s", document_id, errors)
-        raise HTTPException(status_code=502, detail="Nie udało się w pełni usunąć zasobów — spróbuj ponownie.")
+        raise HTTPException(
+            status_code=502, detail="Nie udało się w pełni usunąć dokumentu. Spróbuj ponownie."
+        )
     await db.delete(doc)
     await db.commit()
     await invalidate_search_cache()

@@ -1,7 +1,6 @@
 """Tests for chat router helper functions."""
 
 import json
-import uuid
 from types import SimpleNamespace
 
 from app.routers.chat import _dedupe_sources, _history_from_messages, _own_conv, _sse
@@ -22,7 +21,7 @@ class TestSse:
 
     def test_string_data(self):
         result = _sse("error", "plain string")
-        assert 'data: plain string\n' in result
+        assert "data: plain string\n" in result
 
     def test_list_data(self):
         result = _sse("sources", [{"a": 1}])
@@ -62,6 +61,10 @@ class TestHistoryFromMessages:
         assert len(result) < 4
         assert result[-1]["content"] == "krótka odpowiedź"
 
+    def test_special_token_does_not_break_the_conversation(self):
+        msgs = [self._msg("user", "co znaczy <|endoftext|>?")]
+        assert _history_from_messages(msgs)[0]["content"] == "co znaczy <|endoftext|>?"
+
     def test_short_messages_within_budget(self):
         msgs = [self._msg("user", f"q{i}") for i in range(6)]
         result = _history_from_messages(msgs)
@@ -84,12 +87,20 @@ class TestDedupeSources:
         }
 
     def test_no_duplicates(self):
-        chunks = [self._chunk(self._ID_A, 0), self._chunk(self._ID_A, 1), self._chunk(self._ID_B, 0)]
+        chunks = [
+            self._chunk(self._ID_A, 0),
+            self._chunk(self._ID_A, 1),
+            self._chunk(self._ID_B, 0),
+        ]
         result = _dedupe_sources(chunks)
         assert len(result) == 3
 
     def test_duplicates_removed(self):
-        chunks = [self._chunk(self._ID_A, 0), self._chunk(self._ID_A, 0), self._chunk(self._ID_A, 0)]
+        chunks = [
+            self._chunk(self._ID_A, 0),
+            self._chunk(self._ID_A, 0),
+            self._chunk(self._ID_A, 0),
+        ]
         result = _dedupe_sources(chunks)
         assert len(result) == 1
 

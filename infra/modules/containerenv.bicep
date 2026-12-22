@@ -1,5 +1,4 @@
-// Container Apps managed environment — the shared runtime that the backend app runs in.
-// Wired to Log Analytics for log/metric capture.
+// Container Apps environment for the backend, with logs sent to Log Analytics.
 
 @description('Azure region for the environment.')
 param location string

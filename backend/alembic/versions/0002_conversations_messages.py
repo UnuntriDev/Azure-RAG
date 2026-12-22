@@ -1,4 +1,4 @@
-"""conversations + messages tables (stage 2: multi-turn chat)
+"""conversations + messages tables (multi-turn chat)
 
 Revision ID: 0002
 Revises: 0001
@@ -42,9 +42,7 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
-    op.create_index(
-        "ix_conversations_updated_at", "conversations", [sa.text("updated_at DESC")]
-    )
+    op.create_index("ix_conversations_updated_at", "conversations", [sa.text("updated_at DESC")])
 
     op.create_table(
         "messages",

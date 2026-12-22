@@ -1,4 +1,4 @@
-"""Azure Blob Storage — store/fetch/delete uploaded documents. Stateless; client built from Settings."""
+"""Azure Blob Storage: store, fetch and delete uploaded documents."""
 
 import mimetypes
 import uuid
@@ -9,7 +9,7 @@ from azure.storage.blob.aio import BlobServiceClient
 
 from app.config import Settings
 
-_OP_TIMEOUT = 60  # seconds — every external call gets a timeout (convention)
+_OP_TIMEOUT = 60  # seconds
 
 
 def blob_name_for(document_id: uuid.UUID, filename: str = "") -> str:
@@ -38,7 +38,9 @@ async def ensure_container(client: BlobServiceClient, container: str) -> None:
         pass
 
 
-async def upload_pdf(client: BlobServiceClient, container: str, blob_name: str, data: bytes) -> str:
+async def upload_file(
+    client: BlobServiceClient, container: str, blob_name: str, data: bytes
+) -> str:
     """Upload bytes, return the blob URL. Overwrites if the name already exists."""
     await ensure_container(client, container)
     content_type = mimetypes.guess_type(blob_name)[0] or "application/octet-stream"
@@ -52,15 +54,15 @@ async def upload_pdf(client: BlobServiceClient, container: str, blob_name: str, 
     return blob.url
 
 
-async def download_pdf(client: BlobServiceClient, container: str, blob_name: str) -> bytes:
+async def download_file(client: BlobServiceClient, container: str, blob_name: str) -> bytes:
     blob = client.get_blob_client(container=container, blob=blob_name)
     stream = await blob.download_blob(timeout=_OP_TIMEOUT)
     return await stream.readall()
 
 
-async def delete_pdf(client: BlobServiceClient, container: str, blob_name: str) -> None:
+async def delete_file(client: BlobServiceClient, container: str, blob_name: str) -> None:
     blob = client.get_blob_client(container=container, blob=blob_name)
     try:
         await blob.delete_blob(timeout=_OP_TIMEOUT)
     except ResourceNotFoundError:
-        pass  # already gone — deletion is idempotent
+        pass  # already gone

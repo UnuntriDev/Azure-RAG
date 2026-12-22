@@ -1,7 +1,7 @@
 """Redis cache utilities.
 
-When REDIS_URL is empty (or Redis is unreachable), all operations are silent no-ops —
-the app works correctly without caching, just slower.
+Without REDIS_URL, or while Redis is unreachable, every call is a no-op and the app just runs
+without a cache.
 """
 
 import hashlib
@@ -12,9 +12,7 @@ import redis.asyncio as aioredis
 
 _client: aioredis.Redis | None = None
 
-# TTLs in seconds.
-SEARCH_TTL = 300     # 5 min — results change as documents are added / removed
-EMB_TTL = 86_400     # 24 h  — query embeddings are deterministic
+SEARCH_TTL = 300  # seconds
 
 
 async def init_redis(url: str) -> None:
@@ -39,7 +37,7 @@ async def get_cached(key: str) -> Any | None:
         raw = await _client.get(key)
         return json.loads(raw) if raw is not None else None
     except Exception:
-        return None  # Redis unavailable — treat as cache miss
+        return None  # treat an unavailable Redis as a cache miss
 
 
 async def set_cached(key: str, value: Any, ttl: int) -> None:
@@ -48,7 +46,7 @@ async def set_cached(key: str, value: Any, ttl: int) -> None:
     try:
         await _client.set(key, json.dumps(value), ex=ttl)
     except Exception:
-        pass  # Redis unavailable — skip silently
+        pass  # the cache is optional
 
 
 async def invalidate_search_cache() -> int:
@@ -67,9 +65,15 @@ async def invalidate_search_cache() -> int:
 
 
 def search_key(
-    model: str, question: str, doc_ids: list[str] | None, semantic: bool = False
+    model: str,
+    question: str,
+    *,
+    user_id: str | None,
+    doc_ids: list[str] | None,
+    top_k: int,
+    semantic: bool,
 ) -> str:
-    """Deterministic cache key for a hybrid search call."""
-    payload = f"{model}\x00{question}\x00{json.dumps(sorted(doc_ids or []))}\x00{int(semantic)}"
-    digest = hashlib.sha256(payload.encode()).hexdigest()[:24]
-    return f"search:{digest}"
+    """Cache key covering everything that changes the result, including whose search it is."""
+    scope = sorted(doc_ids) if doc_ids is not None else None
+    payload = json.dumps([model, question, user_id, scope, top_k, semantic])
+    return f"search:{hashlib.sha256(payload.encode()).hexdigest()[:24]}"

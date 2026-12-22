@@ -11,13 +11,13 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health", response_model=HealthResponse, status_code=200)
 async def health() -> HealthResponse:
-    """Liveness probe — intentionally does NOT touch the DB."""
+    """Liveness probe. Does not touch the DB, so an outage there does not restart the app."""
     return HealthResponse(status="ok")
 
 
 @router.get("/ready", response_model=ReadinessResponse, status_code=200)
 async def readiness(db: AsyncSession = Depends(get_db)) -> ReadinessResponse:
-    """Readiness probe — checks PostgreSQL and Redis connectivity."""
+    """Reports whether PostgreSQL and Redis are reachable."""
     pg_status = "ok"
     redis_status = "ok"
 

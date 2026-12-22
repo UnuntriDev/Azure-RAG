@@ -69,7 +69,7 @@ export function TraceList() {
     return (
       <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-white/10 p-12 text-center text-muted-foreground">
         <Activity className="size-8" />
-        <p>Brak śladów — zadaj pytanie w zakładce Asystent.</p>
+        <p>Nie ma jeszcze śladów. Zadaj pytanie w zakładce Asystent.</p>
       </div>
     );
   }

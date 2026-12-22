@@ -7,11 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     conversation_id: uuid.UUID | None = None
-    # Agent mode (LangGraph + tools) is the stage-2 default; set false for classic single-shot RAG.
+    # True: LangGraph agent with tools. False: one search followed by one answer.
     agent: bool = True
     # Answer-style prompt version (see prompts.PROMPT_VERSIONS); falls back to default if unknown.
     prompt_version: str = "v1"
-    # Optional list of document UUIDs to scope retrieval — None means search all documents.
+    # Limits retrieval to these documents. None searches all of the caller's documents,
+    # an empty list searches none.
     document_ids: list[uuid.UUID] | None = None
 
 

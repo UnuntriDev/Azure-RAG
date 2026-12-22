@@ -2,12 +2,13 @@
 
 Upload documents (PDF, Word, Excel, CSV), ask questions, get answers grounded in your files
 **with citations** (`[file.pdf, p. 7]`, `[data.xlsx, sheet Sales, rows 10-60]`, `[note.docx, section: Intro]`).
-Portfolio project - all four stages implemented, plus production hardening (Google auth,
-rate limiting, Redis caching, OpenTelemetry traces). See **Status** at the bottom.
+Answers stream token by token, and a LangGraph agent decides when to search, compare documents or
+calculate. It runs locally with Docker Compose. The Azure hosting is described in Bicep but has not
+been deployed.
 
 **Stack:** FastAPI + Postgres 16 (metadata) · Azure AI Search (hybrid BM25+vector) · Azure OpenAI
-(configurable chat deployment - `gpt-4o-mini` recommended for cost - + `text-embedding-3-small`
-embeddings) · Azure Blob · Next.js 15 + shadcn/ui.
+(`gpt-4o-mini` or another chat deployment, `text-embedding-3-small` for embeddings) · Azure Blob ·
+Next.js 15 + shadcn/ui.
 
 ## Preview
 
@@ -34,7 +35,7 @@ flowchart TB
         Routers --> Generation
     end
 
-    PG[("Postgres 16<br/>metadata only")]:::data
+    PG[("Postgres 16<br/>metadata, chats")]:::data
     Blob[("Azure Blob<br/>original files")]:::azure
     Search[("Azure AI Search<br/>hybrid BM25 + vector")]:::azure
     Emb["Azure OpenAI<br/>embeddings"]:::azure
@@ -53,10 +54,11 @@ flowchart TB
     classDef data   fill:#326690,stroke:#1f4060,color:#ffffff
 ```
 
-- **Postgres** stores metadata only (`documents`, `query_logs`, `conversations`, `messages`,
-  `traces`). Vectors live in Azure AI Search.
+- **Postgres** stores documents' metadata, conversations, query logs and traces. Saved answers keep
+  the fragments they cite. The full text and its vectors live in Azure AI Search.
 - Ingestion runs on a **Redis queue** consumed by a worker process (`python -m app.worker`);
-  if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. The document row
+  if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. A job stays recorded in
+  Redis until it is done, so a restarted worker finishes what it was doing. The document row
   drives state: `pending → processing → indexed | failed`.
 - Delete removes a document from **all three** stores (Postgres row, Blob original, AI Search chunks).
 
@@ -111,10 +113,10 @@ docker compose up --build
 - Frontend → http://localhost:3000
 - Backend health check → http://localhost:8000/api/health
 
-Migrations run automatically on first start. Upload a document, ask a question - done.
+Migrations run on start. Upload a document and ask a question.
 
-> **Port conflict?** `BACKEND_PORT=8002 docker compose up --build` then set
-> `NEXT_PUBLIC_API_URL=http://localhost:8002` in `frontend/.env.local`.
+> **Port conflict?** `BACKEND_PORT=8002 docker compose up --build` moves the backend and points the
+> frontend at it.
 
 ### Frontend hot-reload (optional)
 
@@ -154,7 +156,7 @@ session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_tok
 
 ## Environment variables
 
-See `.env.example` - every variable is documented inline. Summary:
+`.env.example` describes every variable. Summary:
 
 | Group        | Keys |
 |--------------|------|
@@ -180,6 +182,9 @@ blocks token theft via XSS. Because auth uses cookies, `CORS_ORIGINS` must list 
 origins (`*` is rejected by browsers with credentials), and a cross-domain frontend/API needs
 `COOKIE_SAMESITE=none` + `COOKIE_SECURE=true`.
 
+With sign-in on, every search is limited to the caller's own documents. Files indexed before this
+rule existed, or while sign-in was off, have no owner in the search index: upload them again.
+
 ## Adding your first document
 
 Supported formats: **PDF, Word (.docx), Excel (.xlsx), CSV**. Legacy binary `.doc`/`.xls` are
@@ -201,7 +206,7 @@ azure-rag/
 │                       #   auth, worker (Redis queue), db, alembic, tests
 ├── frontend/           # Next.js 15 App Router: app/, components/, lib/api.ts, types/api.ts
 ├── infra/              # Bicep IaC (Container App, Postgres, Static Web App, Key Vault) - see infra/README.md
-├── .github/workflows/  # CI: backend (ruff + pytest) and frontend (lint + build)
+├── .github/workflows/  # CI (ruff, black, pytest, eslint, build) and Azure deploy workflows
 ├── docs/azure-setup.md # az CLI steps to provision the Azure resources
 └── docker-compose.yml  # Postgres + Redis + backend + worker + frontend
 ```
@@ -218,16 +223,32 @@ uv run --directory backend pre-commit install      # once, after cloning
 uv run --directory backend pre-commit run --all-files   # run on the whole repo
 ```
 
+## Answer quality
+
+`backend/app/eval` scores answers with an LLM judge on four RAG metrics: faithfulness, answer
+relevancy, context precision and context recall. It can also compare two prompt versions:
+
+```bash
+cd backend
+uv run python -m app.eval.runner --compare v1 v2
+```
+
+Treat it as a smoke test. The set has four questions about one demo PDF, which is not in the
+repository, and it scores the classic RAG path rather than the agent. Differences between runs are
+often larger than differences between prompts.
+
 ## Status
 
-All four stages implemented:
+Works locally:
 
-- **Stage 1 - RAG** - upload → ingest → hybrid retrieval → answer with citations, end-to-end.
-- **Stage 2 - Streaming chat** - SSE token streaming, conversations, file-scoped context.
-- **Stage 3 - Agent** - LangGraph ReAct agent with `search_documents`, `compare_documents`, `calculator` tools.
-- **Stage 4 - Deployment artifacts** - Bicep IaC (`infra/`) + GitHub Actions CI/CD. Deploy-ready,
-  **not yet provisioned** - see `infra/README.md`.
+- Ingestion of PDF, Word, Excel and CSV, and hybrid search with citations.
+- Streaming chat with saved conversations, optionally limited to attached files.
+- Agent with `search_documents`, `compare_documents` and `calculator`.
+- Google sign-in, per-IP rate limits, Redis cache and ingestion queue, request timeline.
 
-**Production hardening** (on top of the four stages): Google auth with HttpOnly-cookie sessions,
-per-IP rate limiting, Redis caching + ingestion queue, OpenTelemetry traces → Application Insights,
-security headers, cursor pagination, and a backend test suite (`uv run --directory backend pytest`).
+Not done yet:
+
+- The Bicep templates have never been deployed, and they do not set up sign-in, Redis, the worker or
+  telemetry. See `infra/README.md`.
+- Conversations and documents past the first 50 are only reachable through the API.
+- The frontend has no automated tests.

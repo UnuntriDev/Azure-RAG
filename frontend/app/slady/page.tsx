@@ -6,8 +6,7 @@ export default function SladyPage() {
       <div>
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Ślady zapytań</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Oś czasu pod-wywołań każdego zapytania (retrieval, generacja, narzędzia) — lekka
-          obserwowalność bez zewnętrznej infrastruktury.
+          Ile czasu zajęły kolejne etapy każdego zapytania: wyszukiwanie, narzędzia i odpowiedź.
         </p>
       </div>
       <TraceList />
