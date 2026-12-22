@@ -17,11 +17,12 @@ export function DocumentAnalysisDialog({
   filename,
   onClose,
 }: DocumentAnalysisDialogProps) {
-  // Analysis is an LLM call — cache per document so reopening doesn't re-run it.
+  // Every analysis is a paid model call, so keep the result until the page is reloaded.
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["analysis", documentId],
     queryFn: () => api.analyzeDocument(documentId),
     staleTime: Infinity,
+    gcTime: Infinity,
     retry: false,
   });
 

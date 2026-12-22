@@ -1,8 +1,8 @@
 """LLM-as-judge RAG metrics, each returning float in [0, 1]:
-faithfulness      — fraction of answer claims supported by retrieved context
-answer_relevancy  — cosine sim between question and questions generated from the answer
-context_precision — average precision: are relevant chunks ranked near the top?
-context_recall    — fraction of ground-truth claims covered by context
+faithfulness:      fraction of answer claims supported by retrieved context
+answer_relevancy:  cosine similarity of the question to questions generated from the answer
+context_precision: average precision, i.e. whether relevant chunks rank near the top
+context_recall:    fraction of ground-truth claims covered by context
 """
 
 import math

@@ -1,4 +1,4 @@
-"""Azure AI Search — index definition + chunk upsert/delete.
+"""Azure AI Search: index definition, chunk upload and deletion.
 
 Index schema:
   id (key) | document_id (filterable) | user_id (filterable, owner) | filename (filterable)

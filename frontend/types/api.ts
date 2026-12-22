@@ -21,10 +21,6 @@ export interface DocumentUploadResponse {
   status: DocumentStatus;
 }
 
-export interface QueryRequest {
-  question: string;
-}
-
 export interface Source {
   document_id: string;
   filename: string;
@@ -33,22 +29,6 @@ export interface Source {
   chunk_index: number;
   score: number;
   content: string;
-}
-
-export interface QueryResponse {
-  answer: string;
-  sources: Source[];
-  latency_ms: number;
-}
-
-export interface QueryLog {
-  id: string;
-  question: string;
-  answer: string;
-  sources: Source[];
-  latency_ms: number;
-  prompt_version: string;
-  created_at: string;
 }
 
 export interface Entity {
@@ -115,7 +95,7 @@ export interface TraceRead {
   created_at: string;
 }
 
-// SSE event types
+// Events of the POST /api/chat stream
 export type ChatSSEEvent =
   | { event: "conversation"; data: { id: string } }
   | { event: "tool"; data: { name: string } }

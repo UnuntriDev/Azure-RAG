@@ -4,8 +4,7 @@ import { ChevronDown, LogOut, Settings } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import { useAuthContext } from "@/app/providers";
 import { AUTH_ENABLED } from "@/lib/auth";
@@ -27,7 +26,6 @@ function UserDropdown({ user, logout }: { user: User; logout: () => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
-  // Close on outside click
   useEffect(() => {
     if (!open) return;
     function onPointerDown(e: PointerEvent) {
@@ -39,7 +37,6 @@ function UserDropdown({ user, logout }: { user: User; logout: () => void }) {
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
-  // Close on Escape
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -53,7 +50,6 @@ function UserDropdown({ user, logout }: { user: User; logout: () => void }) {
 
   return (
     <div ref={containerRef} className="relative flex justify-end">
-      {/* Trigger */}
       <button
         type="button"
         aria-haspopup="menu"
@@ -62,20 +58,15 @@ function UserDropdown({ user, logout }: { user: User; logout: () => void }) {
         onClick={() => setOpen((v) => !v)}
         className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm transition-colors duration-150 hover:bg-white/8"
       >
-        {/* Avatar */}
         <span
           aria-hidden="true"
           className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-xs font-bold text-sky-400 ring-1 ring-sky-500/30"
         >
           {initials}
         </span>
-
-        {/* Name */}
         <span className="max-w-[120px] truncate font-medium text-gray-200">
           {user.name}
         </span>
-
-        {/* Chevron */}
         <ChevronDown
           className={cn(
             "size-3.5 shrink-0 text-gray-400 transition-transform duration-200",
@@ -84,20 +75,16 @@ function UserDropdown({ user, logout }: { user: User; logout: () => void }) {
         />
       </button>
 
-      {/* Dropdown panel */}
       {open && (
         <div
           role="menu"
           aria-label="Menu użytkownika"
           className="absolute right-0 top-[calc(100%+6px)] z-50 w-52 overflow-hidden rounded-xl border border-white/10 bg-[#161b27] shadow-2xl"
         >
-          {/* User info header */}
           <div className="border-b border-white/8 px-3.5 py-3">
             <p className="truncate text-sm font-semibold text-gray-100">{user.name}</p>
             <p className="mt-0.5 truncate text-xs text-gray-500">{user.email}</p>
           </div>
-
-          {/* Menu items */}
           <div className="py-1">
             <button
               role="menuitem"
@@ -133,10 +120,7 @@ export function Header() {
 
   return (
     <header className="border-b border-border/60 bg-card/80 backdrop-blur-sm">
-      {/* 3-col grid: logo | nav (centered) | user menu */}
       <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-center px-4 py-3">
-
-        {/* Col 1 — Logo */}
         <Link
           href="/"
           className="justify-self-start transition-opacity hover:opacity-80"
@@ -150,8 +134,6 @@ export function Header() {
             priority
           />
         </Link>
-
-        {/* Col 2 — Nav (auto-width, naturally centered by grid) */}
         <nav aria-label="Główna nawigacja" className="flex items-center gap-1 text-sm">
           {NAV.map(({ href, label }) => {
             const active = pathname === href;
@@ -172,8 +154,6 @@ export function Header() {
             );
           })}
         </nav>
-
-        {/* Col 3 — User dropdown (right-aligned) */}
         {AUTH_ENABLED && user ? (
           <UserDropdown user={user} logout={logout} />
         ) : (

@@ -66,7 +66,7 @@ export function MessageContent({ content, sources, streaming, onCiteClick }: Pro
   const processed = sources?.length ? processCitations(content, sources) : content;
 
   return (
-    <div className="prose-invert prose-sm max-w-none leading-relaxed text-foreground">
+    <div className="leading-relaxed text-foreground">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{

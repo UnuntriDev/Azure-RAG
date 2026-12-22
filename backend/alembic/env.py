@@ -1,4 +1,4 @@
-"""Alembic environment — async engine, URL + metadata pulled from the app."""
+"""Alembic environment: async engine, with the URL and metadata taken from the app."""
 
 import asyncio
 from logging.config import fileConfig

@@ -53,10 +53,10 @@ async def test_query_logs_limit(client: AsyncClient, db_session: AsyncSession):
 @pytest.mark.asyncio
 async def test_query_logs_limit_cap(client: AsyncClient):
     resp = await client.get("/api/query/logs?limit=9999")
-    assert resp.status_code == 422  # validation error — le=200
+    assert resp.status_code == 422  # above the maximum of 200
 
 
 @pytest.mark.asyncio
 async def test_query_logs_limit_zero(client: AsyncClient):
     resp = await client.get("/api/query/logs?limit=0")
-    assert resp.status_code == 422  # validation error — ge=1
+    assert resp.status_code == 422  # below the minimum of 1

@@ -80,7 +80,7 @@ export function DocumentList() {
     return (
       <div className="flex flex-col items-center gap-2 rounded-md border border-dashed p-10 text-center text-muted-foreground">
         <FileText className="size-8" />
-        <p>Brak dokumentów — wgraj pierwszy PDF.</p>
+        <p>Nie masz jeszcze dokumentów. Wgraj pierwszy w zakładce Asystent.</p>
       </div>
     );
   }
@@ -120,7 +120,7 @@ export function DocumentList() {
                   {cfg.label}
                 </Badge>
               </TableCell>
-              <TableCell className="text-right tabular-nums">{doc.chunk_count ?? "—"}</TableCell>
+              <TableCell className="text-right tabular-nums">{doc.chunk_count ?? "-"}</TableCell>
               <TableCell className="text-muted-foreground">{fmtDate(doc.created_at)}</TableCell>
               <TableCell>
                 <div className="flex items-center justify-end gap-1">

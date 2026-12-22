@@ -1,8 +1,7 @@
 """Golden eval set: questions with ground-truth answers for the demo corpus.
 
-These are the "expected answers" the brief asks for: a fixed set we score the RAG
-pipeline against on every eval run. Tied to the seeded demo
-document (polska-fakty.pdf). Extend as the corpus grows.
+The answers come from polska-fakty.pdf, which has to be uploaded and indexed first. The file is
+not part of this repository.
 """
 
 from pydantic import BaseModel

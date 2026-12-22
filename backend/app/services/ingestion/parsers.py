@@ -26,7 +26,7 @@ LEGACY_EXTENSIONS = (".doc", ".xls")  # known-but-unsupported (old binary Office
 
 _PDF_MAGIC = b"%PDF-"
 _ZIP_MAGIC = b"PK\x03\x04"  # OOXML (.docx/.xlsx) are ZIP archives
-_ROWS_PER_SEGMENT = 50  # rows per segment — keeps row-range citations accurate
+_ROWS_PER_SEGMENT = 50  # small enough for a row range to be a useful citation
 
 
 def _ext(filename: str) -> str:
@@ -49,7 +49,7 @@ def validate_upload(filename: str, data: bytes) -> str | None:
         return "Plik nie jest prawidłowym PDF-em."
     if ext in (".docx", ".xlsx") and not data.startswith(_ZIP_MAGIC):
         return f"Plik nie jest prawidłowym {ext} (uszkodzony lub w starym formacie binarnym)."
-    return None  # CSV has no reliable signature — the parser validates it instead
+    return None  # CSV has no signature to check
 
 
 def parse_pdf(data: bytes) -> list[ParsedSegment]:
@@ -106,7 +106,7 @@ def parse_docx(data: bytes) -> list[ParsedSegment]:
 
 
 def _render_rows(header: list[str], rows: list[list[str]]) -> str:
-    """Render rows as "Kolumna: wartość | …" lines — keeps column semantics for retrieval."""
+    """Render rows as "Kolumna: wartość | …" lines, so each value keeps its column name."""
     lines: list[str] = []
     for row in rows:
         pairs = [f"{h}: {v}" for h, v in zip(header, row, strict=False) if str(v).strip()]

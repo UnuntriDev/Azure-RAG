@@ -41,7 +41,6 @@ async def lifespan(app: FastAPI):
     configure_logging()
     settings = get_settings()
 
-    # Telemetry — must run before the first request; instrument_app adds ASGI middleware.
     ai_ok = setup_telemetry(settings.applicationinsights_connection_string)
     if ai_ok:
         from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
@@ -53,7 +52,7 @@ async def lifespan(app: FastAPI):
         await init_redis(settings.redis_url)
         redis_ok = bool(settings.redis_url)
     except Exception:
-        pass  # Redis not required — app works without it
+        pass  # Redis is optional
 
     await _prepare_search_index(settings)
 

@@ -1,4 +1,4 @@
-"""SQLAlchemy 2.x models (metadata store only — vectors live in Azure AI Search)."""
+"""SQLAlchemy 2.x models (vectors live in Azure AI Search, not here)."""
 
 import uuid
 from datetime import datetime
@@ -133,7 +133,7 @@ class Trace(Base):
     kind: Mapped[str] = mapped_column(String(20), nullable=False)  # 'agent' | 'rag'
     question: Mapped[str] = mapped_column(Text, nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(20), nullable=False)
-    # [{name, duration_ms, meta:{...}}] — ordered sub-call timeline.
+    # [{name, duration_ms, meta: {...}}], in call order
     spans: Mapped[list[dict]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )

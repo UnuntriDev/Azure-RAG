@@ -1,4 +1,4 @@
-"""Per-request correlation id + access logging (DoD: correlation_id per request)."""
+"""Per-request correlation id and access log, plus security headers."""
 
 import time
 import uuid

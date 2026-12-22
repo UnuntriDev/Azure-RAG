@@ -1,10 +1,10 @@
 """SSE streaming chat. Event protocol:
-- {"event": "conversation", "data": {"id": "..."}}        — fired once at start
-- {"event": "tool", "data": {"name": "search_documents"}} — tool invoked (agent mode)
-- {"event": "delta", "data": {"content": "tok"}}          — streamed token
-- {"event": "sources", "data": [<Source>, ...]}            — after generation
-- {"event": "done", "data": {"latency_ms": 123}}          — final
-- {"event": "error", "data": {"detail": "..."}}           — on failure
+- {"event": "conversation", "data": {"id": "..."}}        sent once, at the start
+- {"event": "tool", "data": {"name": "search_documents"}} a tool was called (agent mode)
+- {"event": "delta", "data": {"content": "tok"}}          part of the answer
+- {"event": "sources", "data": [<Source>, ...]}            after the whole answer
+- {"event": "done", "data": {"latency_ms": 123}}          the answer is complete
+- {"event": "error", "data": {"detail": "..."}}           something failed
 """
 
 import json

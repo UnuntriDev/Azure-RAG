@@ -1,4 +1,4 @@
-"""Read access to request traces (stage 3 observability viewer)."""
+"""Read access to request traces."""
 
 import uuid
 
@@ -48,7 +48,7 @@ async def get_trace(
 ) -> Trace:
     trace = await db.get(Trace, trace_id)
     if trace is None:
-        raise HTTPException(status_code=404, detail="Trace not found")
+        raise HTTPException(status_code=404, detail="Ślad nie istnieje.")
     if user_id and trace.user_id and trace.user_id != user_id:
-        raise HTTPException(status_code=404, detail="Trace not found")
+        raise HTTPException(status_code=404, detail="Ślad nie istnieje.")
     return trace

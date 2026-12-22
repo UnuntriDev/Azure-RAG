@@ -1,7 +1,7 @@
 """Redis cache utilities.
 
-When REDIS_URL is empty (or Redis is unreachable), all operations are silent no-ops —
-the app works correctly without caching, just slower.
+Without REDIS_URL, or while Redis is unreachable, every call is a no-op and the app just runs
+without a cache.
 """
 
 import hashlib
@@ -12,9 +12,7 @@ import redis.asyncio as aioredis
 
 _client: aioredis.Redis | None = None
 
-# TTLs in seconds.
-SEARCH_TTL = 300  # 5 min — results change as documents are added / removed
-EMB_TTL = 86_400  # 24 h  — query embeddings are deterministic
+SEARCH_TTL = 300  # seconds
 
 
 async def init_redis(url: str) -> None:
@@ -39,7 +37,7 @@ async def get_cached(key: str) -> Any | None:
         raw = await _client.get(key)
         return json.loads(raw) if raw is not None else None
     except Exception:
-        return None  # Redis unavailable — treat as cache miss
+        return None  # treat an unavailable Redis as a cache miss
 
 
 async def set_cached(key: str, value: Any, ttl: int) -> None:
@@ -48,7 +46,7 @@ async def set_cached(key: str, value: Any, ttl: int) -> None:
     try:
         await _client.set(key, json.dumps(value), ex=ttl)
     except Exception:
-        pass  # Redis unavailable — skip silently
+        pass  # the cache is optional
 
 
 async def invalidate_search_cache() -> int:

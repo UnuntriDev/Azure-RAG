@@ -53,7 +53,6 @@ async def query(
     latency_ms = int((time.perf_counter() - start) * 1000)
     sources = [Source(**c) for c in chunks]
 
-    # Log every query — the stage-3 eval set is built from this table.
     db.add(
         QueryLog(
             user_id=user_id,

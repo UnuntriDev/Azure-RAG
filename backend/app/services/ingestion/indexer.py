@@ -12,7 +12,7 @@ from app.services.cache import invalidate_search_cache
 from app.services.ingestion.chunker import chunk_segments
 from app.services.ingestion.embedder import embed_texts, make_openai_client
 from app.services.ingestion.parsers import parse_document
-from app.services.storage.blob import blob_name_for, download_pdf, make_blob_service_client
+from app.services.storage.blob import blob_name_for, download_file, make_blob_service_client
 from app.services.storage.search import (
     ensure_index,
     make_index_client,
@@ -53,7 +53,7 @@ async def ingest_document(document_id: uuid.UUID) -> None:
     try:
         blob_client = make_blob_service_client(settings)
         try:
-            data = await download_pdf(
+            data = await download_file(
                 blob_client, settings.azure_storage_container, blob_name_for(document_id, filename)
             )
         finally:
@@ -61,7 +61,7 @@ async def ingest_document(document_id: uuid.UUID) -> None:
 
         chunks = chunk_segments(parse_document(filename, data))
         if not chunks:
-            raise ValueError("No extractable text in document (scanned, empty, or unreadable?)")
+            raise ValueError("Brak tekstu w dokumencie (skan albo pusty plik?)")
 
         openai_client = make_openai_client(settings)
         try:
@@ -108,6 +108,6 @@ async def ingest_document(document_id: uuid.UUID) -> None:
         await set_status(document_id, "indexed", chunk_count=len(chunks), error_message=None)
         await invalidate_search_cache()
         log.info("ingest_done", chunks=len(chunks))
-    except Exception as exc:  # noqa: BLE001 — top of the job: record failure, don't crash worker
+    except Exception as exc:  # top of the job: record the failure, keep the worker alive
         log.exception("ingest_failed")
         await set_status(document_id, "failed", error_message=f"{type(exc).__name__}: {exc}"[:1000])

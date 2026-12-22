@@ -4,8 +4,7 @@
  * Auth is enabled only when NEXT_PUBLIC_GOOGLE_CLIENT_ID is set.
  * Without it the app runs unauthenticated (local dev).
  *
- * Tokens are stored in HttpOnly cookies set by the backend —
- * JS never touches the raw credential.
+ * The session is an HttpOnly cookie set by the backend, so scripts cannot read it.
  */
 
 const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";

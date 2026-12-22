@@ -113,7 +113,7 @@ async def test_ingestion_stores_the_owner_with_every_chunk(_engine, db_session):
         patch.object(indexer, "make_index_client", return_value=AsyncMock()),
         patch.object(indexer, "make_search_client", return_value=AsyncMock()),
         patch.object(indexer, "ensure_index", AsyncMock()),
-        patch.object(indexer, "download_pdf", AsyncMock(return_value=b"")),
+        patch.object(indexer, "download_file", AsyncMock(return_value=b"")),
         patch.object(indexer, "parse_document", return_value=[ParsedSegment("treść", 1, "s. 1")]),
         patch.object(indexer, "embed_texts", AsyncMock(return_value=[[0.1]])),
         patch.object(indexer, "upload_chunks", upload),

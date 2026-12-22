@@ -1,4 +1,4 @@
-// Key Vault — single home for the four runtime secrets. The backend Container App reads
+// Key Vault with the four runtime secrets. The backend Container App reads
 // them through its managed identity (RBAC "Key Vault Secrets User"), so no secret value
 // is ever baked into the image, the Container App definition, or git.
 
@@ -11,7 +11,7 @@ param name string
 @description('Principal (object) id of the identity allowed to read secrets.')
 param readerPrincipalId string
 
-@description('Full async DATABASE_URL incl. credentials and ?ssl=require.')
+@description('Full async DATABASE_URL incl. credentials. TLS is enabled separately by DB_SSL_REQUIRE.')
 @secure()
 param databaseUrl string
 
@@ -36,14 +36,14 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
       name: 'standard'
     }
     tenantId: tenant().tenantId
-    // RBAC instead of access policies — grants flow through role assignments below.
+    // RBAC instead of access policies: access is granted by the role assignment below.
     enableRbacAuthorization: true
     enableSoftDelete: true
     softDeleteRetentionInDays: 7
   }
 }
 
-// Built-in role "Key Vault Secrets User" — read secret values (not manage).
+// Built-in role "Key Vault Secrets User": can read secret values, not manage them.
 var secretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6'
 
 resource readSecrets 'Microsoft.Authorization/roleAssignments@2022-04-01' = {

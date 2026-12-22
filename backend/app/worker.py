@@ -88,7 +88,9 @@ async def _process_one(client: aioredis.Redis, raw: str) -> None:
         if attempt > MAX_ATTEMPTS:
             log.error("task_gave_up", attempts=MAX_ATTEMPTS)
             await set_status(
-                document_id, "failed", error_message="Ingestion was interrupted too many times"
+                document_id,
+                "failed",
+                error_message="Przetwarzanie przerwano zbyt wiele razy. Wgraj plik ponownie.",
             )
         else:
             log.info("task_start", attempt=attempt)

@@ -1,4 +1,4 @@
-"""Tests for document parsers — validate_upload + parse functions."""
+"""Tests for upload validation and the document parsers."""
 
 import pytest
 

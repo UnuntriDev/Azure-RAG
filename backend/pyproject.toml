@@ -1,7 +1,7 @@
 [project]
 name = "azure-rag-backend"
 version = "0.1.0"
-description = "Azure RAG Knowledge Assistant — backend (stage 1)"
+description = "Azure RAG Knowledge Assistant backend"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115",
@@ -22,7 +22,6 @@ dependencies = [
     "openpyxl>=3.1",  # .xlsx parsing
     "tiktoken>=0.8",
     "structlog>=24.4",
-    "aiofiles>=24.1",
     "langgraph>=0.2.50",
     "langchain-openai>=0.2.10",
     "google-auth>=2.0",
@@ -43,13 +42,12 @@ dev = [
     "aiosqlite>=0.20",
     "fakeredis>=2.26",
 ]
-eval = []
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 
-# Application, not a distributable package — uv installs deps only, no build step.
+# An application, not a package: uv only installs the dependencies.
 [tool.uv]
 package = false
 
@@ -60,7 +58,7 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
-# FastAPI uses callables in argument defaults (Depends/File/...) by design — not a B008 bug.
+# FastAPI uses callables in argument defaults (Depends/File/...) by design, which B008 would flag.
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = [
     "fastapi.Depends",

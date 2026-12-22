@@ -34,7 +34,7 @@ class TestCursorEncodeDecode:
 
 class TestDocumentsPagination:
     async def _insert_docs(self, db: AsyncSession, count: int) -> list[Document]:
-        # All within the SAME second, distinct only by microseconds — this is the
+        # All within the SAME second, distinct only by microseconds: this is the
         # exact case the old cursor (second-precision strftime) silently dropped.
         base = datetime(2025, 6, 1, 12, 0, 0, tzinfo=UTC)
         docs = []

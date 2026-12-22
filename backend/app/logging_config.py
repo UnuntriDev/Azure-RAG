@@ -14,7 +14,7 @@ def configure_logging() -> None:
 
     logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level)
 
-    # Azure SDK HTTP logging dumps every request/response at INFO — keep it at WARNING.
+    # Azure SDK HTTP logging dumps every request/response at INFO, so keep it at WARNING.
     logging.getLogger("azure").setLevel(logging.WARNING)
 
     structlog.configure(

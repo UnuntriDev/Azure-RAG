@@ -1,4 +1,4 @@
-"""Tests for /api/traces endpoint — user_id filtering."""
+"""Users only see their own traces."""
 
 import uuid
 
@@ -66,10 +66,13 @@ async def test_get_trace_own(
     traces_for_two_users: dict,
 ):
     """User can access their own trace."""
+    from app.auth import get_current_user
+
     trace_id = traces_for_two_users["user_a"][0]
+    client._transport.app.dependency_overrides[get_current_user] = lambda: "user_a"
     resp = await client.get(f"/api/traces/{trace_id}")
     assert resp.status_code == 200
-    assert resp.json()["user_id"] is None or resp.json()["id"] == str(trace_id)
+    assert resp.json()["id"] == str(trace_id)
 
 
 @pytest.mark.asyncio

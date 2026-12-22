@@ -9,7 +9,6 @@ from slowapi.util import get_remote_address
 
 limiter = Limiter(key_func=get_remote_address)
 
-# Per-endpoint limits — tune these to match expected demo traffic.
 CHAT_LIMIT = "10/minute"
 QUERY_LIMIT = "20/minute"
 UPLOAD_LIMIT = "5/minute"

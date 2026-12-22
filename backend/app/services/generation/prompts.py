@@ -1,9 +1,4 @@
-"""Generation prompts versioned by answer style.
-
-Architecture: shared grounding rules + per-version style directive.
-Grounding controls faithfulness and citation accuracy.
-Style controls only the form of the answer (length, detail level).
-"""
+"""Prompts for generating answers. Versions differ only in style; the grounding rules are shared."""
 
 PROMPT_VERSION = "v1"
 
@@ -11,10 +6,8 @@ NOT_FOUND_MESSAGE = "Nie znalazłem tej informacji w dokumentach."
 
 PROMPT_VERSIONS: dict[str, dict[str, str]] = {
     "v1": {"label": "Pełny", "description": "Pełne, rzeczowe odpowiedzi"},
-    "v2": {"label": "Skrócony", "description": "Krótkie odpowiedzi — tylko sedno"},
+    "v2": {"label": "Skrócony", "description": "Krótkie odpowiedzi, samo sedno"},
 }
-
-# ── Style directives (the ONLY difference between versions) ─────────────
 
 _STYLE: dict[str, str] = {
     "v1": (
@@ -27,8 +20,6 @@ _STYLE: dict[str, str] = {
         "Nie dodawaj tła ani kontekstu wykraczającego poza bezpośrednią odpowiedź."
     ),
 }
-
-# ── Shared grounding rules (single source of truth) ─────────────────────
 
 GROUNDING_RULES = f"""\
 Grounding:
@@ -57,7 +48,7 @@ Cytowania:
 - Lokalizacja to dokładnie etykieta podana w nagłówku fragmentu \
 (np. "s. 5", "arkusz Sprzedaż, w. 10–60", "sekcja: Wstęp").
 - Nie dopuszczaj odpowiedzi zawierających informacje bez cytowania.
-- Nie wymyślaj nazw plików ani lokalizacji — używaj tylko tych z nagłówków fragmentów."""
+- Nie wymyślaj nazw plików ani lokalizacji. Używaj tylko tych z nagłówków fragmentów."""
 
 
 def get_prompt(version: str) -> str:
@@ -75,9 +66,9 @@ Styl odpowiedzi:
 
 
 def style_directive(version: str) -> str:
-    """Just the answer-style line — appended to the agent prompt."""
+    """The answer-style line on its own, for the agent prompt."""
     return _STYLE.get(version, _STYLE[PROMPT_VERSION])
 
 
-# Back-compat alias: the live default prompt.
+# Used when the caller does not choose a version.
 SYSTEM_PROMPT = get_prompt(PROMPT_VERSION)

@@ -1,5 +1,4 @@
-// Log Analytics workspace — required backing store for the Container Apps environment
-// (logs + metrics). Kept as its own module so the retention/SKU is easy to tune.
+// Log Analytics workspace, required by the Container Apps environment.
 
 @description('Azure region for the workspace.')
 param location string

@@ -1,4 +1,4 @@
-"""FastAPI dependencies — long-lived Azure clients from app.state (created in lifespan)."""
+"""FastAPI dependencies: long-lived Azure clients created in the app's lifespan."""
 
 from azure.search.documents.aio import SearchClient
 from azure.storage.blob.aio import BlobServiceClient

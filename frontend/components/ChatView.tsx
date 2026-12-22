@@ -93,8 +93,8 @@ export function ChatView() {
     queryFn: api.listPromptVersions,
     staleTime: Infinity,
     placeholderData: [
-      { id: "v1", label: "Standardowy", description: "Pełne, rzeczowe odpowiedzi", default: true },
-      { id: "v2", label: "Zwięzły", description: "Krótkie odpowiedzi — tylko sedno", default: false },
+      { id: "v1", label: "Pełny", description: "Pełne, rzeczowe odpowiedzi", default: true },
+      { id: "v2", label: "Skrócony", description: "Krótkie odpowiedzi, samo sedno", default: false },
     ],
   });
 
@@ -104,9 +104,8 @@ export function ChatView() {
     .map((id) => docs?.find((d) => d.id === id))
     .filter((d): d is NonNullable<typeof d> => Boolean(d));
 
-  // When files are attached, the query is scoped to *them* — so we must gate on whether the
-  // attached files are indexed, not on the whole corpus. Otherwise a query against a still-
-  // indexing attachment returns nothing (or, pre-filter, leaked other docs).
+  // Attached files narrow the search to themselves, so they have to be indexed first.
+  // Without attachments any indexed document will do.
   const attachedIndexed = attached.filter((d) => d.status === "indexed");
   const attachmentsPending = attachedIds.length > 0 && attachedIndexed.length === 0;
   const cannotSubmit = attachmentsPending || (attachedIds.length === 0 && noIndexedDocs);
@@ -119,7 +118,7 @@ export function ChatView() {
     scrollToBottom();
   }, [messages, scrollToBottom]);
 
-  // Load conversation from URL param (?conv=<id>) — set by the Historia page "Otwórz" links.
+  // Load conversation from URL param (?conv=<id>), set by the "Otwórz" links on /historia.
   useEffect(() => {
     const convParam = searchParams.get("conv");
     if (!convParam || convParam === conversationId) return;
@@ -140,7 +139,7 @@ export function ChatView() {
     setProgress(0);
     try {
       const doc = await api.uploadDocument(file, setProgress);
-      toast.success(`Wgrano „${doc.filename}" — indeksowanie w toku.`);
+      toast.success(`Wgrano „${doc.filename}”. Trwa indeksowanie.`);
       setAttachedIds((prev) => [...prev, doc.id]);
       queryClient.invalidateQueries({ queryKey: ["documents"] });
     } catch (e) {
@@ -384,7 +383,6 @@ export function ChatView() {
         onDeleted={handleDeleted}
       />
 
-      {/* History toggle — fixed top-left, below the header, available in both states. */}
       <button
         type="button"
         aria-label="Historia rozmów"
@@ -395,7 +393,6 @@ export function ChatView() {
       </button>
 
       {!hasMessages ? (
-        /* Hero state: heading + input together, vertically centered */
         <div className="flex flex-1 flex-col items-center justify-center gap-16">
           <h1 className="-mt-[100px] text-center text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
             Wpisz pytanie, ja zajmę się resztą.
@@ -403,7 +400,6 @@ export function ChatView() {
           {inputPanel}
         </div>
       ) : (
-        /* Chat state: messages fill space, input pinned below */
         <>
           <div className="w-full max-w-2xl flex-1 space-y-6 pb-4">
             {messages.map((msg) => (

@@ -1,8 +1,6 @@
-"""Structured-output schema for document analysis (stage 2).
+"""Schema the model must fill when analysing a document (OpenAI structured outputs).
 
-This Pydantic model IS the contract handed to the model via OpenAI structured outputs
-(`response_format=DocumentAnalysis`) — the model is forced to return exactly these fields,
-so no brittle JSON-string parsing. Field descriptions guide the extraction.
+The field descriptions are part of the prompt.
 """
 
 from pydantic import BaseModel, Field

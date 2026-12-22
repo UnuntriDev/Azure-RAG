@@ -12,7 +12,7 @@ from openai import AsyncAzureOpenAI
 from app.config import Settings
 from app.services.retrieval.retriever import hybrid_search
 
-# Whitelist — rejects function calls, identifiers, and attribute access.
+# Anything else (calls, names, attribute access) is rejected.
 _ALLOWED_OPERATORS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,

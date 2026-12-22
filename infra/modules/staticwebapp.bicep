@@ -1,4 +1,4 @@
-// Static Web App — hosts the Next.js frontend. Created empty here (Free SKU); the actual
+// Static Web App for the Next.js frontend. Created empty here (Free SKU); the actual
 // build + upload happens from the GitHub Action using the deployment token (read after
 // provisioning with `az staticwebapp secrets list`). NEXT_PUBLIC_API_URL is injected at
 // build time in CI, not stored on the resource.

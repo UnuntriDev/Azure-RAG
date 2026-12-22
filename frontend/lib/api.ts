@@ -2,6 +2,7 @@
 
 import type {
   ChatRequest,
+  ChatSSEEvent,
   ConversationDetail,
   ConversationRead,
   CursorPage,
@@ -9,9 +10,6 @@ import type {
   DocumentRead,
   DocumentUploadResponse,
   PromptVersion,
-  QueryLog,
-  QueryRequest,
-  QueryResponse,
   Source,
   TraceRead,
 } from "@/types/api";
@@ -60,7 +58,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
-// XHR instead of fetch — fetch() has no upload.onprogress event.
+// XHR, because fetch() does not report upload progress.
 async function uploadWithProgress<T>(
   path: string,
   form: FormData,
@@ -136,26 +134,26 @@ async function chatStream(
       if (line.startsWith("event: ")) {
         currentEvent = line.slice(7);
       } else if (line.startsWith("data: ") && currentEvent) {
-        const data = JSON.parse(line.slice(6));
-        switch (currentEvent) {
+        const message = { event: currentEvent, data: JSON.parse(line.slice(6)) } as ChatSSEEvent;
+        switch (message.event) {
           case "conversation":
-            callbacks.onConversationId(data.id);
+            callbacks.onConversationId(message.data.id);
             break;
           case "tool":
-            callbacks.onTool(data.name);
+            callbacks.onTool(message.data.name);
             break;
           case "delta":
-            callbacks.onDelta(data.content);
+            callbacks.onDelta(message.data.content);
             break;
           case "sources":
-            callbacks.onSources(data as Source[]);
+            callbacks.onSources(message.data);
             break;
           case "done":
-            callbacks.onDone(data.latency_ms);
+            callbacks.onDone(message.data.latency_ms);
             finished = true;
             break;
           case "error":
-            throw new ApiError(0, String(data.detail));
+            throw new ApiError(0, message.data.detail);
         }
         currentEvent = "";
       }
@@ -167,7 +165,6 @@ async function chatStream(
 
 export const api = {
   listDocuments: () => request<CursorPage<DocumentRead>>("/api/documents").then((p) => p.items),
-  getDocument: (id: string) => request<DocumentRead>(`/api/documents/${id}`),
   uploadDocument: (file: File, onProgress?: (pct: number) => void) => {
     const form = new FormData();
     form.append("file", file);
@@ -181,10 +178,6 @@ export const api = {
     request<void>(`/api/documents/${id}`, { method: "DELETE" }),
   analyzeDocument: (id: string) =>
     request<DocumentAnalysis>(`/api/documents/${id}/analyze`, { method: "POST" }),
-  query: (body: QueryRequest) =>
-    request<QueryResponse>("/api/query", { method: "POST", body: JSON.stringify(body) }),
-  queryLogs: () => request<CursorPage<QueryLog>>("/api/query/logs").then((p) => p.items),
-
   listPromptVersions: () => request<PromptVersion[]>("/api/prompts"),
   listTraces: () => request<CursorPage<TraceRead>>("/api/traces").then((p) => p.items),
   chatStream,

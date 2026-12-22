@@ -1,7 +1,7 @@
-"""Azure Monitor OpenTelemetry integration.
+"""Optional export of logs, metrics and traces to Application Insights.
 
-Auto-instruments: FastAPI (ASGI spans), SQLAlchemy queries, httpx / requests,
-and the OpenAI SDK calls — all exported to Application Insights when enabled.
+The timeline shown in the app does not depend on this: observability/tracer.py stores it in
+Postgres.
 """
 
 import logging
@@ -9,8 +9,8 @@ import logging
 _log = logging.getLogger(__name__)
 
 
-def setup_telemetry(connection_string: str, service_name: str = "azure-rag-backend") -> bool:
-    """Configure Azure Monitor via OpenTelemetry SDK.
+def setup_telemetry(connection_string: str) -> bool:
+    """Configure the Azure Monitor OpenTelemetry distro.
 
     Returns True when telemetry is enabled, False when disabled (empty connection string).
     Swallows errors so a misconfigured connection string never takes the app down.
@@ -20,11 +20,8 @@ def setup_telemetry(connection_string: str, service_name: str = "azure-rag-backe
     try:
         from azure.monitor.opentelemetry import configure_azure_monitor
 
-        configure_azure_monitor(
-            connection_string=connection_string,
-            service_name=service_name,
-        )
+        configure_azure_monitor(connection_string=connection_string)
         return True
     except Exception as exc:
-        _log.warning("Azure Monitor setup failed — telemetry disabled: %s", exc)
+        _log.warning("Azure Monitor setup failed, telemetry disabled: %s", exc)
         return False

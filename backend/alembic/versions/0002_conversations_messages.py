@@ -1,4 +1,4 @@
-"""conversations + messages tables (stage 2: multi-turn chat)
+"""conversations + messages tables (multi-turn chat)
 
 Revision ID: 0002
 Revises: 0001

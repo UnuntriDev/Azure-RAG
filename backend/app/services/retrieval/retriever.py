@@ -1,7 +1,7 @@
 """Hybrid BM25 + vector search via Azure AI Search, fused with RRF.
 
 When semantic_config is provided the results are re-ranked by Azure AI Search's
-semantic ranker (requires Standard S1+ tier and a configured semantic configuration).
+semantic ranker (Basic tier or higher, with a semantic configuration on the index).
 """
 
 from azure.search.documents.aio import SearchClient

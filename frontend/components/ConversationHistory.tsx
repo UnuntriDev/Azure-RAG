@@ -24,7 +24,7 @@ export function ConversationHistory({
 }: ConversationHistoryProps) {
   const queryClient = useQueryClient();
 
-  // Only fetch while the drawer is open — no need to poll a hidden panel.
+  // Fetched only while the drawer is open.
   const { data: conversations, isLoading } = useQuery({
     queryKey: ["conversations"],
     queryFn: api.listConversations,
