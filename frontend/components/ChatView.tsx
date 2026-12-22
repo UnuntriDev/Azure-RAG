@@ -25,9 +25,10 @@ import { ConversationHistory } from "@/components/ConversationHistory";
 import { MessageContent } from "@/components/MessageContent";
 import { SourcesList } from "@/components/SourcesList";
 import { api, ApiError } from "@/lib/api";
-import type { Source } from "@/types/api";
+import { useChatStream } from "@/lib/useChatStream";
 
 const MAX_MB = 50;
+const MAX_QUESTION_CHARS = 2000; // same limit as ChatRequest in the backend
 const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".csv"];
 const ACCEPT =
   ".pdf,.docx,.xlsx,.csv,application/pdf," +
@@ -49,22 +50,6 @@ function validateFile(file: File): string | null {
   return null;
 }
 
-interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  sources?: Source[] | null;
-  latencyMs?: number | null;
-  streaming?: boolean;
-  toolActivity?: string | null; // friendly label of the tool the agent is currently running
-}
-
-const TOOL_LABELS: Record<string, string> = {
-  search_documents: "Przeszukuję dokumenty…",
-  compare_documents: "Porównuję dokumenty…",
-  calculator: "Liczę…",
-};
-
 export function ChatView() {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -76,8 +61,14 @@ export function ChatView() {
   const [uploading, setUploading] = useState(false);
   const [attachedIds, setAttachedIds] = useState<string[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [isStreaming, setIsStreaming] = useState(false);
+  const { messages, isStreaming, send, replaceMessages } = useChatStream({
+    onConversationId: (id) => {
+      setConversationId(id);
+      // A new conversation has just got its id, so the history list is out of date.
+      queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    },
+    onError: (message) => toast.error(message),
+  });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loadingConv, setLoadingConv] = useState(false);
   const [highlightedCites, setHighlightedCites] = useState<Record<string, number | null>>({});
@@ -87,7 +78,6 @@ export function ChatView() {
   // Sync with user's saved preference on first load.
   useEffect(() => {
     setAgentMode(settings.defaultChatMode === "agent");
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.defaultChatMode]);
   const [promptVersion, setPromptVersion] = useState("v1");
 
@@ -163,110 +153,24 @@ export function ChatView() {
   async function submit() {
     const q = question.trim();
     if (!q || isStreaming || cannotSubmit) return;
+    if (q.length > MAX_QUESTION_CHARS) {
+      toast.error(`Pytanie ma ${q.length} znaków, a limit to ${MAX_QUESTION_CHARS}.`);
+      return;
+    }
 
-    const userMsg: ChatMessage = { id: crypto.randomUUID(), role: "user", content: q };
-    const assistantMsg: ChatMessage = {
-      id: crypto.randomUUID(),
-      role: "assistant",
-      content: "",
-      streaming: true,
-    };
-
-    setMessages((prev) => [...prev, userMsg, assistantMsg]);
     setQuestion("");
-    setIsStreaming(true);
-
-    await api.chatStream(
-      {
-        question: q,
-        conversation_id: conversationId,
-        agent: agentMode,
-        prompt_version: promptVersion,
-        document_ids: attachedIds.length > 0 ? attachedIds : null,
-      },
-      {
-        onConversationId: (id) => {
-          setConversationId(id);
-          // New conversation just got an id → refresh the history list.
-          queryClient.invalidateQueries({ queryKey: ["conversations"] });
-        },
-        onTool: (name) => {
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last.role === "assistant") {
-              updated[updated.length - 1] = {
-                ...last,
-                toolActivity: TOOL_LABELS[name] ?? `Używam: ${name}…`,
-              };
-            }
-            return updated;
-          });
-        },
-        onDelta: (content) => {
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last.role === "assistant") {
-              // First token arriving means the tool phase is over — clear the activity line.
-              updated[updated.length - 1] = {
-                ...last,
-                content: last.content + content,
-                toolActivity: null,
-              };
-            }
-            return updated;
-          });
-        },
-        onSources: (sources) => {
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last.role === "assistant") {
-              updated[updated.length - 1] = { ...last, sources };
-            }
-            return updated;
-          });
-        },
-        onDone: (latencyMs) => {
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last.role === "assistant") {
-              updated[updated.length - 1] = {
-                ...last,
-                streaming: false,
-                latencyMs,
-                toolActivity: null,
-              };
-            }
-            return updated;
-          });
-          setIsStreaming(false);
-        },
-        onError: (detail) => {
-          toast.error(detail);
-          setMessages((prev) => {
-            const updated = [...prev];
-            const last = updated[updated.length - 1];
-            if (last.role === "assistant" && last.streaming) {
-              updated[updated.length - 1] = {
-                ...last,
-                content: last.content || "Wystąpił błąd.",
-                streaming: false,
-              };
-            }
-            return updated;
-          });
-          setIsStreaming(false);
-        },
-      },
-    );
+    await send({
+      question: q,
+      conversation_id: conversationId,
+      agent: agentMode,
+      prompt_version: promptVersion,
+      document_ids: attachedIds.length > 0 ? attachedIds : null,
+    });
   }
 
   function newChat() {
     setConversationId(null);
-    setMessages([]);
+    replaceMessages([]);
     setAttachedIds([]);
   }
 
@@ -278,7 +182,7 @@ export function ChatView() {
     setLoadingConv(true);
     try {
       const conv = await api.getConversation(id);
-      setMessages(
+      replaceMessages(
         conv.messages.map((m) => ({
           id: m.id,
           role: m.role,

@@ -28,6 +28,21 @@ export class ApiError extends Error {
   }
 }
 
+/** Text for the user. Never returns anything but a string: toasts render it as-is. */
+function errorMessage(status: number, statusText: string, body: unknown): string {
+  if (status === 429) return "Za dużo zapytań. Spróbuj ponownie za chwilę.";
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  // FastAPI reports validation errors as a list of objects.
+  if (status === 422) return "Nieprawidłowe dane w zapytaniu.";
+  return statusText || `Błąd serwera (${status}).`;
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  const body: unknown = await res.json().catch(() => null);
+  return new ApiError(res.status, errorMessage(res.status, res.statusText, body));
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const isFormData = init?.body instanceof FormData;
   const res = await fetch(`${API_URL}${path}`, {
@@ -39,16 +54,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
 
-  if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      const data = (await res.json()) as { detail?: string };
-      if (data?.detail) detail = data.detail;
-    } catch {
-      // non-JSON error body — keep statusText
-    }
-    throw new ApiError(res.status, detail);
-  }
+  if (!res.ok) throw await toApiError(res);
 
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -72,14 +78,13 @@ async function uploadWithProgress<T>(
         resolve(xhr.responseText ? (JSON.parse(xhr.responseText) as T) : (undefined as T));
         return;
       }
-      let detail = xhr.statusText;
+      let body: unknown = null;
       try {
-        const data = JSON.parse(xhr.responseText) as { detail?: string };
-        if (data?.detail) detail = data.detail;
+        body = JSON.parse(xhr.responseText);
       } catch {
-        // non-JSON error body — keep statusText
+        // not JSON, so there is no detail to show
       }
-      reject(new ApiError(xhr.status, detail));
+      reject(new ApiError(xhr.status, errorMessage(xhr.status, xhr.statusText, body)));
     };
     xhr.onerror = () => reject(new ApiError(0, "Błąd sieci podczas wysyłania."));
     xhr.send(form);
@@ -92,38 +97,33 @@ export interface ChatStreamCallbacks {
   onDelta: (content: string) => void;
   onSources: (sources: Source[]) => void;
   onDone: (latencyMs: number) => void;
-  onError: (detail: string) => void;
 }
 
-async function chatStream(body: ChatRequest, callbacks: ChatStreamCallbacks): Promise<void> {
+/**
+ * Stream one answer. Resolves once the server confirms the answer is complete and throws in
+ * every other case, including a connection that closes half-way.
+ */
+async function chatStream(
+  body: ChatRequest,
+  callbacks: ChatStreamCallbacks,
+  signal: AbortSignal,
+): Promise<void> {
   const res = await fetch(`${API_URL}/api/chat`, {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
 
-  if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      const data = (await res.json()) as { detail?: string };
-      if (data?.detail) detail = data.detail;
-    } catch {
-      // non-JSON error body
-    }
-    callbacks.onError(detail);
-    return;
-  }
+  if (!res.ok) throw await toApiError(res);
+  if (!res.body) throw new ApiError(0, "Brak strumienia odpowiedzi.");
 
-  const reader = res.body?.getReader();
-  if (!reader) {
-    callbacks.onError("Brak strumienia odpowiedzi.");
-    return;
-  }
-
+  const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let currentEvent = "";
+  let finished = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -136,36 +136,33 @@ async function chatStream(body: ChatRequest, callbacks: ChatStreamCallbacks): Pr
       if (line.startsWith("event: ")) {
         currentEvent = line.slice(7);
       } else if (line.startsWith("data: ") && currentEvent) {
-        const raw = line.slice(6);
-        try {
-          const data = JSON.parse(raw);
-          switch (currentEvent) {
-            case "conversation":
-              callbacks.onConversationId(data.id);
-              break;
-            case "tool":
-              callbacks.onTool(data.name);
-              break;
-            case "delta":
-              callbacks.onDelta(data.content);
-              break;
-            case "sources":
-              callbacks.onSources(data as Source[]);
-              break;
-            case "done":
-              callbacks.onDone(data.latency_ms);
-              break;
-            case "error":
-              callbacks.onError(data.detail);
-              break;
-          }
-        } catch {
-          // malformed JSON line — skip
+        const data = JSON.parse(line.slice(6));
+        switch (currentEvent) {
+          case "conversation":
+            callbacks.onConversationId(data.id);
+            break;
+          case "tool":
+            callbacks.onTool(data.name);
+            break;
+          case "delta":
+            callbacks.onDelta(data.content);
+            break;
+          case "sources":
+            callbacks.onSources(data as Source[]);
+            break;
+          case "done":
+            callbacks.onDone(data.latency_ms);
+            finished = true;
+            break;
+          case "error":
+            throw new ApiError(0, String(data.detail));
         }
         currentEvent = "";
       }
     }
   }
+
+  if (!finished) throw new ApiError(0, "Połączenie zostało przerwane przed końcem odpowiedzi.");
 }
 
 export const api = {

@@ -1,0 +1,95 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { api, ApiError } from "@/lib/api";
+import type { ChatRequest, Source } from "@/types/api";
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources?: Source[] | null;
+  latencyMs?: number | null;
+  streaming?: boolean;
+  toolActivity?: string | null; // friendly label of the tool the agent is currently running
+}
+
+const TOOL_LABELS: Record<string, string> = {
+  search_documents: "Przeszukuję dokumenty…",
+  compare_documents: "Porównuję dokumenty…",
+  calculator: "Liczę…",
+};
+
+interface Options {
+  onConversationId: (id: string) => void;
+  onError: (message: string) => void;
+}
+
+/**
+ * Messages of the open conversation plus the answer being streamed into it.
+ *
+ * Stream events update their own message by id, and replacing the messages aborts the stream,
+ * so a late event can never land in another conversation.
+ */
+export function useChatStream({ onConversationId, onError }: Options) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const activeRef = useRef<AbortController | null>(null);
+
+  const stop = useCallback(() => {
+    activeRef.current?.abort();
+    activeRef.current = null;
+    setIsStreaming(false);
+  }, []);
+
+  useEffect(() => () => activeRef.current?.abort(), []);
+
+  const replaceMessages = useCallback(
+    (next: ChatMessage[]) => {
+      stop();
+      setMessages(next);
+    },
+    [stop],
+  );
+
+  async function send(body: ChatRequest) {
+    const controller = new AbortController();
+    activeRef.current = controller;
+    const answerId = crypto.randomUUID();
+    const patch = (change: (m: ChatMessage) => Partial<ChatMessage>) =>
+      setMessages((prev) => prev.map((m) => (m.id === answerId ? { ...m, ...change(m) } : m)));
+
+    setIsStreaming(true);
+    setMessages((prev) => [
+      ...prev,
+      { id: crypto.randomUUID(), role: "user", content: body.question },
+      { id: answerId, role: "assistant", content: "", streaming: true },
+    ]);
+
+    try {
+      await api.chatStream(
+        body,
+        {
+          onConversationId,
+          onTool: (name) => patch(() => ({ toolActivity: TOOL_LABELS[name] ?? `Używam: ${name}…` })),
+          // The first token means the tool phase is over.
+          onDelta: (text) => patch((m) => ({ content: m.content + text, toolActivity: null })),
+          onSources: (sources) => patch(() => ({ sources })),
+          onDone: (latencyMs) => patch(() => ({ latencyMs })),
+        },
+        controller.signal,
+      );
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      onError(e instanceof ApiError ? e.message : "Nie udało się połączyć z serwerem.");
+      patch((m) => ({ content: m.content || "Nie udało się uzyskać odpowiedzi." }));
+    } finally {
+      if (activeRef.current === controller) {
+        activeRef.current = null;
+        setIsStreaming(false);
+        patch(() => ({ streaming: false, toolActivity: null }));
+      }
+    }
+  }
+
+  return { messages, isStreaming, send, replaceMessages };
+}
