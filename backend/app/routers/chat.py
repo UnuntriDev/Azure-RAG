@@ -7,7 +7,6 @@
 - {"event": "error", "data": {"detail": "..."}}           — on failure
 """
 
-import functools
 import json
 import logging
 import time
@@ -43,21 +42,12 @@ from app.services.generation.prompts import (
     get_prompt,
 )
 from app.services.retrieval.retriever import hybrid_search
+from app.services.tokenizer import encode
 
 router = APIRouter(prefix="/api/chat", tags=["chat"], dependencies=auth_deps())
 
 MAX_HISTORY_TURNS = 10
 MAX_HISTORY_TOKENS = 3000
-
-
-@functools.cache
-def _get_encoding():
-    import tiktoken
-
-    try:
-        return tiktoken.encoding_for_model("gpt-4o-mini")
-    except KeyError:
-        return tiktoken.get_encoding("o200k_base")
 
 
 def _sse(event: str, data: dict | list | str) -> str:
@@ -67,11 +57,10 @@ def _sse(event: str, data: dict | list | str) -> str:
 
 def _history_from_messages(messages: list[Message]) -> list[dict]:
     """Convert DB messages into OpenAI format, newest first, capped by token budget."""
-    enc = _get_encoding()
     history: list[dict] = []
     total = 0
     for m in reversed(messages[-(MAX_HISTORY_TURNS * 2) :]):
-        tokens = len(enc.encode(m.content))
+        tokens = len(encode(m.content))
         if total + tokens > MAX_HISTORY_TOKENS:
             break
         history.insert(0, {"role": m.role, "content": m.content})

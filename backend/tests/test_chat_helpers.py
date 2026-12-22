@@ -61,6 +61,10 @@ class TestHistoryFromMessages:
         assert len(result) < 4
         assert result[-1]["content"] == "krótka odpowiedź"
 
+    def test_special_token_does_not_break_the_conversation(self):
+        msgs = [self._msg("user", "co znaczy <|endoftext|>?")]
+        assert _history_from_messages(msgs)[0]["content"] == "co znaczy <|endoftext|>?"
+
     def test_short_messages_within_budget(self):
         msgs = [self._msg("user", f"q{i}") for i in range(6)]
         result = _history_from_messages(msgs)
