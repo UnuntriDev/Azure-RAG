@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from azure.search.documents.aio import SearchClient
 from azure.storage.blob.aio import BlobServiceClient
@@ -37,6 +38,10 @@ from app.services.storage.search import delete_document_chunks, fetch_document_c
 from app.worker import enqueue_ingestion
 
 router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=auth_deps())
+
+
+# Nothing updates a job for this long unless the process running it died.
+STALE_INGESTION = timedelta(minutes=30)
 
 
 def _own(doc: Document, user_id: str | None) -> bool:
@@ -166,8 +171,13 @@ async def delete_document(
     doc = await db.get(Document, document_id)
     if doc is None or not _own(doc, user_id):
         raise HTTPException(status_code=404, detail="Document not found")
-    # Blocks race: deleting during ingest would orphan chunks in AI Search.
-    if doc.status in ("pending", "processing"):
+    # Deleting during ingest would orphan chunks in AI Search, but an abandoned job must not
+    # leave a document that can never be removed.
+    if doc.status in ("pending", "processing") and not await db.scalar(
+        select(Document.updated_at < datetime.now(UTC) - STALE_INGESTION).where(
+            Document.id == document_id
+        )
+    ):
         raise HTTPException(
             status_code=409,
             detail="Document is still being processed. Try again once it is indexed or failed.",

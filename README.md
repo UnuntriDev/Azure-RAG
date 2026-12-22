@@ -56,7 +56,8 @@ flowchart TB
 - **Postgres** stores metadata only (`documents`, `query_logs`, `conversations`, `messages`,
   `traces`). Vectors live in Azure AI Search.
 - Ingestion runs on a **Redis queue** consumed by a worker process (`python -m app.worker`);
-  if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. The document row
+  if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. A job stays recorded in
+  Redis until it is done, so a restarted worker finishes what it was doing. The document row
   drives state: `pending → processing → indexed | failed`.
 - Delete removes a document from **all three** stores (Postgres row, Blob original, AI Search chunks).
 
