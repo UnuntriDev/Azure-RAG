@@ -274,8 +274,6 @@ Not done yet:
 
 - The Bicep templates have never been deployed, and they do not set up sign-in, Redis, the worker or
   telemetry. See `infra/README.md`.
-- With Application Insights connected, HTTP requests are still missing from it, because the app turns
-  on their tracing too late.
 - Conversations, documents and traces past the first 50 are only reachable through the API.
 - Document analysis reads at most 30 fragments, so it covers only part of a long file.
 - The frontend has no automated tests.
