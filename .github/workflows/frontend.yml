@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   build_and_deploy:
+    # Skipped until the Azure resources exist and the repository variables are set.
+    if: vars.BACKEND_URL != ''
     runs-on: ubuntu-latest
     defaults:
       run:

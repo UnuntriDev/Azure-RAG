@@ -46,7 +46,7 @@ class TestSearchCredential:
 
         with patch("app.azure_credential.get_azure_credential") as mock_cred:
             mock_cred.return_value = MagicMock()
-            cred = _search_credential(settings)
+            _search_credential(settings)
             mock_cred.assert_called_once()
 
 

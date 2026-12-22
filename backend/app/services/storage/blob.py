@@ -1,4 +1,4 @@
-"""Azure Blob Storage — store/fetch/delete uploaded documents. Stateless; client built from Settings."""
+"""Azure Blob Storage: store, fetch and delete uploaded documents."""
 
 import mimetypes
 import uuid

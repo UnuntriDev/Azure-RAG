@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   deploy:
+    # Skipped until the Azure resources exist and the repository variables are set.
+    if: vars.ACR_NAME != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

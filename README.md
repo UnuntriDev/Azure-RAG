@@ -205,7 +205,7 @@ azure-rag/
 │                       #   auth, worker (Redis queue), db, alembic, tests
 ├── frontend/           # Next.js 15 App Router: app/, components/, lib/api.ts, types/api.ts
 ├── infra/              # Bicep IaC (Container App, Postgres, Static Web App, Key Vault) - see infra/README.md
-├── .github/workflows/  # CI: backend (ruff + pytest) and frontend (lint + build)
+├── .github/workflows/  # CI (ruff, black, pytest, eslint, build) and Azure deploy workflows
 ├── docs/azure-setup.md # az CLI steps to provision the Azure resources
 └── docker-compose.yml  # Postgres + Redis + backend + worker + frontend
 ```
