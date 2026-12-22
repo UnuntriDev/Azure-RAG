@@ -1,9 +1,9 @@
 # Azure RAG Knowledge Assistant
 
 Upload documents (PDF, Word, Excel, CSV), ask questions, get answers grounded in your files
-**with citations** (`[file.pdf, p. 7]`, `[data.xlsx, sheet Sales, rows 10-60]`, `[note.docx, section: Intro]`).
-Answers stream token by token, and a LangGraph agent decides when to search, compare documents or
-calculate. It runs locally with Docker Compose. The Azure hosting is described in Bicep but has not
+**with citations** that point to the page, spreadsheet rows or section. The interface and the answers
+are in Polish. Answers stream token by token, and a LangGraph agent decides when to search, compare
+documents or calculate. It runs locally with Docker Compose. The Azure hosting is described in Bicep but has not
 been deployed.
 
 **Stack:** FastAPI + Postgres 16 (metadata) · Azure AI Search (hybrid BM25+vector) · Azure OpenAI
@@ -23,30 +23,39 @@ Next.js 15 + shadcn/ui.
 ```mermaid
 flowchart TB
     UI["Next.js 15<br/>frontend"]:::client
+    Worker["worker<br/>parse → chunk → embed → index"]
 
     subgraph Backend["FastAPI backend"]
         direction TB
         Routers["routers<br/>documents · query · chat · auth"]
-        Ingestion["ingestion<br/>parse → chunk → embed → index"]
+        Agent["LangGraph agent<br/>search · compare · calculator"]
         Retrieval["retrieval<br/>hybrid search"]
-        Generation["generation<br/>prompt + answer"]
-        Routers --> Ingestion
-        Routers --> Retrieval
+        Generation["generation<br/>one search, one answer"]
+        Routers --> Agent
         Routers --> Generation
+        Agent --> Retrieval
+        Generation --> Retrieval
     end
 
+    Redis[("Redis<br/>queue, cache")]:::data
     PG[("Postgres 16<br/>metadata, chats")]:::data
     Blob[("Azure Blob<br/>original files")]:::azure
     Search[("Azure AI Search<br/>hybrid BM25 + vector")]:::azure
     Emb["Azure OpenAI<br/>embeddings"]:::azure
     ChatLLM["Azure OpenAI<br/>chat - gpt-4o-mini"]:::azure
 
-    UI ==>|HTTPS| Routers
+    UI ==>|HTTP| Routers
     Routers --> PG
-    Ingestion --> Blob
-    Ingestion --> Emb
-    Emb --> Search
+    Routers --> Blob
+    Routers -->|jobs| Redis
+    Redis --> Worker
+    Worker --> Blob
+    Worker --> PG
+    Worker --> Emb
+    Worker --> Search
+    Retrieval --> Emb
     Retrieval --> Search
+    Agent --> ChatLLM
     Generation --> ChatLLM
 
     classDef client fill:#111827,stroke:#374151,color:#f9fafb
@@ -55,7 +64,7 @@ flowchart TB
 ```
 
 - **Postgres** stores documents' metadata, conversations, query logs and traces. Saved answers keep
-  the fragments they cite. The full text and its vectors live in Azure AI Search.
+  the fragments they were based on. The full text and its vectors live in Azure AI Search.
 - Ingestion runs on a **Redis queue** consumed by a worker process (`python -m app.worker`);
   if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. A job stays recorded in
   Redis until it is done, so a restarted worker finishes what it was doing. The document row
@@ -120,10 +129,13 @@ Migrations run on start. Upload a document and ask a question.
 
 ### Frontend hot-reload (optional)
 
-If you want live reload while editing the UI, run the frontend outside Docker:
+If you want live reload while editing the UI, start only the backend in Docker and run the frontend
+with Node.js 20 or newer. Port 3000 has to be free, because the backend accepts requests from that
+origin only.
 
 ```bash
-cd frontend && npm install && npm run dev   # http://localhost:3000
+docker compose up --build backend worker
+cd frontend && npm install && npm run dev   # in a second terminal, http://localhost:3000
 ```
 
 ## API
@@ -166,7 +178,7 @@ session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_tok
 | Blob         | `AZURE_STORAGE_CONNECTION_STRING`, `AZURE_STORAGE_ACCOUNT_URL`, `AZURE_STORAGE_CONTAINER` |
 | Auth (Google)| `GOOGLE_CLIENT_ID` - empty disables auth (all endpoints public) |
 | Session cookie| `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_DOMAIN` - for cross-site prod use `none` + `true` |
-| Redis        | `REDIS_URL` - empty disables caching + the queue (worker falls back to BackgroundTask) |
+| Redis        | `REDIS_URL` - empty disables caching + the queue (the backend then indexes files itself); Docker Compose always sets it |
 | Telemetry    | `APPLICATIONINSIGHTS_CONNECTION_STRING` (optional) |
 | App          | `CORS_ORIGINS` (exact origins, no `*`), `LOG_LEVEL`, `MAX_UPLOAD_MB`, `HTTPS_REDIRECT` |
 | Frontend     | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_SHOW_TRACES` |
@@ -177,8 +189,8 @@ session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_tok
 
 Optional, off by default. Set `GOOGLE_CLIENT_ID` (backend) + `NEXT_PUBLIC_GOOGLE_CLIENT_ID`
 (frontend, same value) to require Google sign-in. The session is a verified Google ID token
-stored in an **HttpOnly cookie** (`SameSite`/`Secure` configurable) - JS never reads it, which
-blocks token theft via XSS. Because auth uses cookies, `CORS_ORIGINS` must list exact frontend
+stored in an **HttpOnly cookie** (`SameSite`/`Secure` configurable), so scripts cannot read it after
+sign-in. It lasts one hour, then you sign in again. Because auth uses cookies, `CORS_ORIGINS` must list exact frontend
 origins (`*` is rejected by browsers with credentials), and a cross-domain frontend/API needs
 `COOKIE_SAMESITE=none` + `COOKIE_SECURE=true`.
 
@@ -191,12 +203,19 @@ Supported formats: **PDF, Word (.docx), Excel (.xlsx), CSV**. Legacy binary `.do
 rejected with a clear message (save as `.docx`/`.xlsx`).
 
 1. Open http://localhost:3000
-2. Upload a file - the row appears with status `pending`; polling flips it `processing → indexed`.
-3. Ask a question - the answer cites sources by a format-specific location: PDF `[file.pdf, p. X]`,
-   Excel `[data.xlsx, sheet Sales, rows 10-60]`, CSV `[data.csv, rows 10-60]`, Word
-   `[note.docx, section: Intro]` - each expandable with its scored fragment.
-   Questions outside the documents return *"I couldn't find this information in the documents."*
-   (The shipped UI is Polish: *"Nie znalazłem tej informacji w dokumentach."*)
+2. Attach a file with the `+` button. Its status changes from `pending` to `processing` and `indexed`.
+3. Ask a question. The chat shows citations as numbers that open the source fragment with its score.
+   Questions outside the documents return *"Nie znalazłem tej informacji w dokumentach."* ("I couldn't
+   find this information in the documents").
+
+The API returns citations as text, with a Polish label that depends on the format:
+
+| Format | Citation |
+|--------|----------|
+| PDF    | `[file.pdf, s. 7]` (page) |
+| Excel  | `[data.xlsx, arkusz Sales, w. 10–60]` (sheet, rows) |
+| CSV    | `[data.csv, wiersze 10–60]` (rows) |
+| Word   | `[note.docx, sekcja: Intro]` or `[note.docx, tabela 1]` (section, table) |
 
 ## Project structure
 
@@ -213,10 +232,14 @@ azure-rag/
 
 ## Code quality
 
+These commands need [uv](https://docs.astral.sh/uv/) and Node.js 20 or newer.
+
 - Backend (`backend/`): `uv run ruff check .` + `uv run black .`
+- Tests (`backend/`): `uv run pytest`
 - Frontend (`frontend/`): `npm run lint`
 
-**Pre-commit hooks** run all of the above automatically on `git commit`:
+**Pre-commit hooks** run the linters and formatters, but not the tests, on `git commit`. ESLint needs
+`npm install` in `frontend/` first:
 
 ```bash
 uv run --directory backend pre-commit install      # once, after cloning
@@ -234,8 +257,8 @@ uv run python -m app.eval.runner --compare v1 v2
 ```
 
 Treat it as a smoke test. The set has four questions about one demo PDF, which is not in the
-repository, and it scores the classic RAG path rather than the agent. Differences between runs are
-often larger than differences between prompts.
+repository, and it scores the classic RAG path rather than the agent. Repeated runs of one prompt can
+differ as much as two prompts do.
 
 ## Status
 
@@ -244,11 +267,15 @@ Works locally:
 - Ingestion of PDF, Word, Excel and CSV, and hybrid search with citations.
 - Streaming chat with saved conversations, optionally limited to attached files.
 - Agent with `search_documents`, `compare_documents` and `calculator`.
-- Google sign-in, per-IP rate limits, Redis cache and ingestion queue, request timeline.
+- Google sign-in, per-IP rate limits, Redis cache and ingestion queue.
+- Request timeline of each answer, hidden until `NEXT_PUBLIC_SHOW_TRACES=true`.
 
 Not done yet:
 
 - The Bicep templates have never been deployed, and they do not set up sign-in, Redis, the worker or
   telemetry. See `infra/README.md`.
-- Conversations and documents past the first 50 are only reachable through the API.
+- With Application Insights connected, HTTP requests are still missing from it, because the app turns
+  on their tracing too late.
+- Conversations, documents and traces past the first 50 are only reachable through the API.
+- Document analysis reads at most 30 fragments, so it covers only part of a long file.
 - The frontend has no automated tests.

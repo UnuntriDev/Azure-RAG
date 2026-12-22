@@ -1,7 +1,7 @@
 # Azure provisioning
 
 The app needs three Azure services. This sets them up via **az CLI** and maps the
-outputs to `.env`. The AI Search *index* is created by app code (the indexer), so here we only
+outputs to `.env`. The AI Search *index* is created by the backend when it starts, so here we only
 create the *service*.
 
 ## Prerequisites
@@ -75,7 +75,7 @@ echo "https://$SEARCH.search.windows.net"
 az search admin-key show --service-name $SEARCH -g $RG --query primaryKey -o tsv
 ```
 → `AZURE_SEARCH_ENDPOINT`, `AZURE_SEARCH_API_KEY`.
-`AZURE_SEARCH_INDEX_NAME=rag-chunks` (the app creates the index on first ingest).
+`AZURE_SEARCH_INDEX_NAME=rag-chunks` (the backend creates the index when it starts).
 
 > `basic` SKU supports vector + hybrid search. The free tier works for tiny tests but is limited.
 
