@@ -7,14 +7,12 @@ Falls back gracefully: if Redis is unavailable, documents.py uses BackgroundTask
 """
 
 import asyncio
-import json
 import uuid
 
 import structlog
 
 from app.config import get_settings
 from app.logging_config import configure_logging
-from app.services.cache import init_redis, close_redis
 from app.services.ingestion.indexer import ingest_document
 
 QUEUE_KEY = "ingestion:queue"

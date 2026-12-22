@@ -3,8 +3,6 @@
 import uuid
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
 from app.worker import QUEUE_KEY, enqueue_ingestion
 
 

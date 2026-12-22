@@ -31,7 +31,8 @@ async def traces_for_two_users(db_session: AsyncSession) -> dict[str, list[uuid.
 
 @pytest.mark.asyncio
 async def test_list_traces_no_auth_returns_all(
-    client: AsyncClient, traces_for_two_users: dict,
+    client: AsyncClient,
+    traces_for_two_users: dict,
 ):
     """With auth disabled, all traces are returned."""
     resp = await client.get("/api/traces")
@@ -42,10 +43,10 @@ async def test_list_traces_no_auth_returns_all(
 
 @pytest.mark.asyncio
 async def test_list_traces_filtered_by_user(
-    client: AsyncClient, traces_for_two_users: dict,
+    client: AsyncClient,
+    traces_for_two_users: dict,
 ):
     """When user_id dependency is overridden, only that user's traces appear."""
-    from unittest.mock import AsyncMock
     from app.auth import get_current_user
 
     client._transport.app.dependency_overrides[get_current_user] = lambda: "user_a"
@@ -61,7 +62,8 @@ async def test_list_traces_filtered_by_user(
 
 @pytest.mark.asyncio
 async def test_get_trace_own(
-    client: AsyncClient, traces_for_two_users: dict,
+    client: AsyncClient,
+    traces_for_two_users: dict,
 ):
     """User can access their own trace."""
     trace_id = traces_for_two_users["user_a"][0]
@@ -72,7 +74,8 @@ async def test_get_trace_own(
 
 @pytest.mark.asyncio
 async def test_get_trace_other_user_returns_404(
-    client: AsyncClient, traces_for_two_users: dict,
+    client: AsyncClient,
+    traces_for_two_users: dict,
 ):
     """User cannot access another user's trace."""
     from app.auth import get_current_user
@@ -88,7 +91,8 @@ async def test_get_trace_other_user_returns_404(
 
 @pytest.mark.asyncio
 async def test_trace_read_schema_includes_user_id(
-    client: AsyncClient, traces_for_two_users: dict,
+    client: AsyncClient,
+    traces_for_two_users: dict,
 ):
     """TraceRead schema exposes user_id field."""
     resp = await client.get("/api/traces")

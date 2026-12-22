@@ -4,29 +4,37 @@ import uuid
 
 from azure.search.documents.aio import SearchClient
 from azure.storage.blob.aio import BlobServiceClient
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
+from openai import AsyncAzureOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fastapi import Request
 from app.auth import auth_deps, get_current_user
 from app.config import Settings, get_settings
-from app.rate_limit import ANALYZE_LIMIT, UPLOAD_LIMIT, limiter
 from app.db.models import Document
 from app.db.session import get_db
 from app.dependencies import get_blob_service, get_openai_client, get_search_client
-from app.schemas.analysis import DocumentAnalysis
 from app.pagination import apply_cursor, encode_cursor
+from app.rate_limit import ANALYZE_LIMIT, UPLOAD_LIMIT, limiter
+from app.schemas.analysis import DocumentAnalysis
 from app.schemas.documents import DocumentRead, DocumentUploadResponse
 from app.schemas.pagination import CursorPage
+from app.services.cache import invalidate_search_cache
 from app.services.generation.analyzer import analyze_document
-from openai import AsyncAzureOpenAI
 from app.services.ingestion.indexer import ingest_document
-from app.worker import enqueue_ingestion
 from app.services.ingestion.parsers import validate_upload
 from app.services.storage.blob import blob_name_for, delete_pdf, upload_pdf
-from app.services.cache import invalidate_search_cache
 from app.services.storage.search import delete_document_chunks, fetch_document_chunks
+from app.worker import enqueue_ingestion
 
 router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=auth_deps())
 
@@ -67,7 +75,9 @@ async def upload_document(
 
     # id up-front so blob name and DB row share the same uuid
     doc_id = uuid.uuid4()
-    url = await upload_pdf(blob, settings.azure_storage_container, blob_name_for(doc_id, filename), data)
+    url = await upload_pdf(
+        blob, settings.azure_storage_container, blob_name_for(doc_id, filename), data
+    )
 
     db.add(Document(id=doc_id, filename=filename, blob_url=url, status="pending", user_id=user_id))
     await db.commit()
@@ -88,7 +98,9 @@ async def list_documents(
     q = select(Document)
     if user_id:
         q = q.where(Document.user_id == user_id)
-    q = apply_cursor(q, cursor=cursor, sort_column=Document.created_at, id_column=Document.id, limit=limit + 1)
+    q = apply_cursor(
+        q, cursor=cursor, sort_column=Document.created_at, id_column=Document.id, limit=limit + 1
+    )
     result = await db.execute(q)
     rows = list(result.scalars().all())
 
@@ -162,13 +174,17 @@ async def delete_document(
         )
     chunk_result, blob_result = await asyncio.gather(
         delete_document_chunks(search, str(document_id), doc.chunk_count),
-        delete_pdf(blob, settings.azure_storage_container, blob_name_for(document_id, doc.filename)),
+        delete_pdf(
+            blob, settings.azure_storage_container, blob_name_for(document_id, doc.filename)
+        ),
         return_exceptions=True,
     )
     errors = [r for r in (chunk_result, blob_result) if isinstance(r, Exception)]
     if errors:
         logging.getLogger(__name__).error("Partial delete failure for %s: %s", document_id, errors)
-        raise HTTPException(status_code=502, detail="Nie udało się w pełni usunąć zasobów — spróbuj ponownie.")
+        raise HTTPException(
+            status_code=502, detail="Nie udało się w pełni usunąć zasobów — spróbuj ponownie."
+        )
     await db.delete(doc)
     await db.commit()
     await invalidate_search_cache()

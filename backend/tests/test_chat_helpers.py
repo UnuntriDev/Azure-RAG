@@ -1,7 +1,6 @@
 """Tests for chat router helper functions."""
 
 import json
-import uuid
 from types import SimpleNamespace
 
 from app.routers.chat import _dedupe_sources, _history_from_messages, _own_conv, _sse
@@ -22,7 +21,7 @@ class TestSse:
 
     def test_string_data(self):
         result = _sse("error", "plain string")
-        assert 'data: plain string\n' in result
+        assert "data: plain string\n" in result
 
     def test_list_data(self):
         result = _sse("sources", [{"a": 1}])
@@ -84,12 +83,20 @@ class TestDedupeSources:
         }
 
     def test_no_duplicates(self):
-        chunks = [self._chunk(self._ID_A, 0), self._chunk(self._ID_A, 1), self._chunk(self._ID_B, 0)]
+        chunks = [
+            self._chunk(self._ID_A, 0),
+            self._chunk(self._ID_A, 1),
+            self._chunk(self._ID_B, 0),
+        ]
         result = _dedupe_sources(chunks)
         assert len(result) == 3
 
     def test_duplicates_removed(self):
-        chunks = [self._chunk(self._ID_A, 0), self._chunk(self._ID_A, 0), self._chunk(self._ID_A, 0)]
+        chunks = [
+            self._chunk(self._ID_A, 0),
+            self._chunk(self._ID_A, 0),
+            self._chunk(self._ID_A, 0),
+        ]
         result = _dedupe_sources(chunks)
         assert len(result) == 1
 

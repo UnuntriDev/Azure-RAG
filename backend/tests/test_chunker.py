@@ -1,6 +1,6 @@
 """Tests for token-based chunker."""
 
-from app.services.ingestion.chunker import Chunk, chunk_segments
+from app.services.ingestion.chunker import chunk_segments
 from app.services.ingestion.parsers import ParsedSegment
 
 

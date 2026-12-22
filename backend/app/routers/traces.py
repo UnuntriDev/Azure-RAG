@@ -26,7 +26,9 @@ async def list_traces(
     q = select(Trace)
     if user_id:
         q = q.where(Trace.user_id == user_id)
-    q = apply_cursor(q, cursor=cursor, sort_column=Trace.created_at, id_column=Trace.id, limit=limit + 1)
+    q = apply_cursor(
+        q, cursor=cursor, sort_column=Trace.created_at, id_column=Trace.id, limit=limit + 1
+    )
     result = await db.execute(q)
     rows = list(result.scalars().all())
 

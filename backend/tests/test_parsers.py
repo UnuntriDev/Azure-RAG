@@ -3,7 +3,6 @@
 import pytest
 
 from app.services.ingestion.parsers import (
-    ParsedSegment,
     _ext,
     _render_rows,
     parse_csv,
@@ -11,7 +10,6 @@ from app.services.ingestion.parsers import (
     parse_pdf,
     validate_upload,
 )
-
 
 # ── _ext ──
 
@@ -101,7 +99,7 @@ class TestRenderRows:
 
 class TestParseCsv:
     def test_simple(self):
-        data = "Imie,Wiek\nAlice,30\nBob,25".encode()
+        data = b"Imie,Wiek\nAlice,30\nBob,25"
         segments = parse_csv(data)
         assert len(segments) >= 1
         assert segments[0].page == 1
@@ -109,7 +107,7 @@ class TestParseCsv:
         assert "Imie: Alice" in segments[0].text
 
     def test_semicolon_delimiter(self):
-        data = "A;B\n1;2\n3;4".encode()
+        data = b"A;B\n1;2\n3;4"
         segments = parse_csv(data)
         assert len(segments) >= 1
         assert "A: 1" in segments[0].text
@@ -141,7 +139,7 @@ class TestParsePdf:
 
 class TestParseDocument:
     def test_csv_dispatch(self):
-        data = "X,Y\n1,2".encode()
+        data = b"X,Y\n1,2"
         segments = parse_document("file.csv", data)
         assert len(segments) >= 1
 

@@ -42,9 +42,7 @@ def upgrade() -> None:
             nullable=False,
         ),
     )
-    op.create_index(
-        "ix_conversations_updated_at", "conversations", [sa.text("updated_at DESC")]
-    )
+    op.create_index("ix_conversations_updated_at", "conversations", [sa.text("updated_at DESC")])
 
     op.create_table(
         "messages",

@@ -6,9 +6,9 @@ from itertools import batched
 import structlog
 
 from app.config import get_settings
-from app.services.cache import invalidate_search_cache
 from app.db.models import Document
 from app.db.session import SessionLocal
+from app.services.cache import invalidate_search_cache
 from app.services.ingestion.chunker import chunk_segments
 from app.services.ingestion.embedder import embed_texts, make_openai_client
 from app.services.ingestion.parsers import parse_document

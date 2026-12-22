@@ -1,8 +1,8 @@
 """Document → text segments with format-specific citation labels:
-  PDF   → "s. 5"
-  Word  → "sekcja: <nagłówek>" / "tabela 2"
-  Excel → "arkusz Sprzedaż, w. 10–60"
-  CSV   → "wiersze 10–60"
+PDF   → "s. 5"
+Word  → "sekcja: <nagłówek>" / "tabela 2"
+Excel → "arkusz Sprzedaż, w. 10–60"
+CSV   → "wiersze 10–60"
 """
 
 import csv as csv_module

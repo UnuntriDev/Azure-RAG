@@ -1,10 +1,10 @@
 """SSE streaming chat. Event protocol:
-  - {"event": "conversation", "data": {"id": "..."}}        — fired once at start
-  - {"event": "tool", "data": {"name": "search_documents"}} — tool invoked (agent mode)
-  - {"event": "delta", "data": {"content": "tok"}}          — streamed token
-  - {"event": "sources", "data": [<Source>, ...]}            — after generation
-  - {"event": "done", "data": {"latency_ms": 123}}          — final
-  - {"event": "error", "data": {"detail": "..."}}           — on failure
+- {"event": "conversation", "data": {"id": "..."}}        — fired once at start
+- {"event": "tool", "data": {"name": "search_documents"}} — tool invoked (agent mode)
+- {"event": "delta", "data": {"content": "tok"}}          — streamed token
+- {"event": "sources", "data": [<Source>, ...]}            — after generation
+- {"event": "done", "data": {"latency_ms": 123}}          — final
+- {"event": "error", "data": {"detail": "..."}}           — on failure
 """
 
 import functools
@@ -14,8 +14,9 @@ import time
 import uuid
 
 from azure.search.documents.aio import SearchClient
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from openai import AsyncAzureOpenAI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -24,14 +25,13 @@ from app.auth import auth_deps, get_current_user
 from app.config import Settings, get_settings
 from app.db.models import Conversation, Message, QueryLog
 from app.db.session import get_db
-from app.rate_limit import CHAT_LIMIT, limiter
 from app.dependencies import get_openai_client, get_search_client
 from app.observability.tracer import Tracer
 from app.pagination import apply_cursor, encode_cursor
+from app.rate_limit import CHAT_LIMIT, limiter
 from app.schemas.chat import ChatRequest, ConversationDetail, ConversationRead
 from app.schemas.pagination import CursorPage
 from app.schemas.query import Source
-from fastapi import Request
 from app.services.agent.graph import build_agent, make_chat_model
 from app.services.agent.prompts import agent_prompt
 from app.services.agent.tools import build_tools
@@ -43,7 +43,6 @@ from app.services.generation.prompts import (
     get_prompt,
 )
 from app.services.retrieval.retriever import hybrid_search
-from openai import AsyncAzureOpenAI
 
 router = APIRouter(prefix="/api/chat", tags=["chat"], dependencies=auth_deps())
 
@@ -184,7 +183,10 @@ async def chat(
             else:
                 ret_start = time.perf_counter()
                 chunks = await hybrid_search(
-                    search, openai_client, settings.azure_openai_embedding_deployment, req.question,
+                    search,
+                    openai_client,
+                    settings.azure_openai_embedding_deployment,
+                    req.question,
                     document_ids=doc_ids,
                     semantic_config=settings.azure_search_semantic_config or None,
                 )
@@ -272,7 +274,13 @@ async def list_conversations(
     q = select(Conversation)
     if user_id:
         q = q.where(Conversation.user_id == user_id)
-    q = apply_cursor(q, cursor=cursor, sort_column=Conversation.updated_at, id_column=Conversation.id, limit=limit + 1)
+    q = apply_cursor(
+        q,
+        cursor=cursor,
+        sort_column=Conversation.updated_at,
+        id_column=Conversation.id,
+        limit=limit + 1,
+    )
     result = await db.execute(q)
     rows = list(result.scalars().all())
 

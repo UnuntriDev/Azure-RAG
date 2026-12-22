@@ -13,8 +13,8 @@ import redis.asyncio as aioredis
 _client: aioredis.Redis | None = None
 
 # TTLs in seconds.
-SEARCH_TTL = 300     # 5 min — results change as documents are added / removed
-EMB_TTL = 86_400     # 24 h  — query embeddings are deterministic
+SEARCH_TTL = 300  # 5 min — results change as documents are added / removed
+EMB_TTL = 86_400  # 24 h  — query embeddings are deterministic
 
 
 async def init_redis(url: str) -> None:
@@ -66,9 +66,7 @@ async def invalidate_search_cache() -> int:
         return 0
 
 
-def search_key(
-    model: str, question: str, doc_ids: list[str] | None, semantic: bool = False
-) -> str:
+def search_key(model: str, question: str, doc_ids: list[str] | None, semantic: bool = False) -> str:
     """Deterministic cache key for a hybrid search call."""
     payload = f"{model}\x00{question}\x00{json.dumps(sorted(doc_ids or []))}\x00{int(semantic)}"
     digest = hashlib.sha256(payload.encode()).hexdigest()[:24]

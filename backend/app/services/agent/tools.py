@@ -65,8 +65,12 @@ def build_tools(
         """Przeszukaj dokumenty użytkownika i zwróć najtrafniejsze fragmenty z cytowaniami.
         Podaj zwięzłe zapytanie opisujące szukaną informację."""
         chunks = await hybrid_search(
-            search_client, openai_client, embedding_deployment, query,
-            document_ids=document_ids, semantic_config=semantic_config,
+            search_client,
+            openai_client,
+            embedding_deployment,
+            query,
+            document_ids=document_ids,
+            semantic_config=semantic_config,
         )
         sources_sink.extend(chunks)
         return _format_chunks(chunks)
@@ -75,12 +79,20 @@ def build_tools(
         """Porównaj dwa zagadnienia: pobiera fragmenty dla query_a i query_b osobno
         i zwraca je obok siebie, byś mógł je zestawić."""
         chunks_a = await hybrid_search(
-            search_client, openai_client, embedding_deployment, query_a,
-            document_ids=document_ids, semantic_config=semantic_config,
+            search_client,
+            openai_client,
+            embedding_deployment,
+            query_a,
+            document_ids=document_ids,
+            semantic_config=semantic_config,
         )
         chunks_b = await hybrid_search(
-            search_client, openai_client, embedding_deployment, query_b,
-            document_ids=document_ids, semantic_config=semantic_config,
+            search_client,
+            openai_client,
+            embedding_deployment,
+            query_b,
+            document_ids=document_ids,
+            semantic_config=semantic_config,
         )
         sources_sink.extend(chunks_a)
         sources_sink.extend(chunks_b)

@@ -1,7 +1,7 @@
 """Tests for cursor pagination helpers and end-to-end cursor flow."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
@@ -13,7 +13,7 @@ from app.pagination import decode_cursor, encode_cursor
 
 class TestCursorEncodeDecode:
     def test_round_trip(self):
-        ts = datetime(2025, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+        ts = datetime(2025, 6, 1, 12, 0, 0, tzinfo=UTC)
         rid = uuid.uuid4()
         cursor = encode_cursor(ts, rid)
         ts2, rid2 = decode_cursor(cursor)
@@ -36,7 +36,7 @@ class TestDocumentsPagination:
     async def _insert_docs(self, db: AsyncSession, count: int) -> list[Document]:
         # All within the SAME second, distinct only by microseconds — this is the
         # exact case the old cursor (second-precision strftime) silently dropped.
-        base = datetime(2025, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+        base = datetime(2025, 6, 1, 12, 0, 0, tzinfo=UTC)
         docs = []
         for i in range(count):
             doc = Document(
@@ -55,7 +55,9 @@ class TestDocumentsPagination:
         return docs
 
     @pytest.mark.asyncio
-    async def test_first_page_returns_next_cursor(self, client: AsyncClient, db_session: AsyncSession):
+    async def test_first_page_returns_next_cursor(
+        self, client: AsyncClient, db_session: AsyncSession
+    ):
         await self._insert_docs(db_session, 5)
         resp = await client.get("/api/documents?limit=3")
         assert resp.status_code == 200
