@@ -99,6 +99,8 @@ The app runs without these.
 APIs & Services → Credentials → Create OAuth client ID → *Web application*. Add your frontend
 origin (`http://localhost:3000` for dev) under *Authorized JavaScript origins*. Copy the client ID.
 → `GOOGLE_CLIENT_ID` (backend) **and** `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (frontend), with the same value.
+Then set `ALLOWED_EMAILS` (who may sign in; empty admits any Google account) and `SESSION_SECRET`
+(a long random value). Both are explained in `.env.example`.
 
 **Redis** (caching + ingestion queue): nothing to create by hand. Docker Compose includes Redis and
 sets `REDIS_URL` itself, and the Terraform in `infra/` creates Azure Managed Redis for the hosted

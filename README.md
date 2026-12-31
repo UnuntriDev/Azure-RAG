@@ -70,13 +70,19 @@ flowchart TB
   if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. A job stays recorded in
   Redis until it is done, so a restarted worker finishes what it was doing, and each running job
   holds a lease, so a second worker does not redo it. The worker tries again after a temporary
-  Azure failure (throttling, a timeout) and queues again a job that Redis has lost. The document
-  row drives state: `pending → processing → indexed | failed`.
+  Azure failure (throttling, a timeout) and queues again a job that Redis has lost. Asked to stop
+  (a deploy, scaling in), it finishes the file in hand first. The document row drives state:
+  `pending → processing → indexed | failed`.
+- An upload goes to Blob Storage in 4 MB blocks, so a large file is never held whole in the API's
+  memory. The worker still loads a file whole to parse it, one file at a time.
+- A follow-up question ("and in contract B?") is first rewritten by the model into a question that
+  stands alone, and that is what gets searched: one short extra model call per follow-up in
+  classic mode. The agent writes its own search queries.
 - Delete removes the document row, the Blob original and its AI Search chunks, and blanks the
   text of its fragments in saved answers and query logs. The file name and location stay as a
   label, and so does the answer the model wrote. Deleting a conversation removes its messages
-  together with the query logs and traces of its questions. Query logs and traces are also
-  deleted by the worker once they are older than `LOG_RETENTION_DAYS`.
+  and the traces of its questions. Query logs hold only questions sent to `/api/query`, not chat.
+  Query logs and traces are deleted by the worker once they are older than `LOG_RETENTION_DAYS`.
 
 ## Getting started
 
@@ -159,7 +165,7 @@ cursor-paginated: `{items: [...], next_cursor}` (pass `?cursor=` for the next pa
 | DELETE | `/api/documents/{id}`        | remove from Postgres + Blob + AI Search |
 | POST   | `/api/documents/{id}/analyze`| summary, key points, entities, suggested questions |
 | POST   | `/api/query`                 | `{question}` → `{answer, sources, latency_ms}` (classic RAG) |
-| GET    | `/api/query/logs`            | recent queries (paginated) |
+| GET    | `/api/query/logs`            | recent `/api/query` questions (paginated); chat is not logged here |
 | POST   | `/api/chat`                  | streaming chat (SSE): `conversation`/`tool`/`delta`/`sources`/`done`/`error` |
 | GET    | `/api/chat`                  | list conversations (paginated) |
 | GET    | `/api/chat/{id}`             | conversation with messages |
@@ -190,22 +196,30 @@ the API's own origin is listed. Requests without an `Origin` header (curl) pass.
 | Azure OpenAI | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_API_VERSION`, `AZURE_OPENAI_CHAT_DEPLOYMENT`, `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` |
 | AI Search    | `AZURE_SEARCH_ENDPOINT`, `AZURE_SEARCH_API_KEY`, `AZURE_SEARCH_INDEX_NAME`, `AZURE_SEARCH_SEMANTIC_CONFIG` (optional) |
 | Blob         | `AZURE_STORAGE_CONNECTION_STRING`, `AZURE_STORAGE_ACCOUNT_URL`, `AZURE_STORAGE_CONTAINER` |
-| Auth (Google)| `GOOGLE_CLIENT_ID` - empty disables auth (all endpoints public) |
+| Auth (Google)| `GOOGLE_CLIENT_ID` - empty disables auth (all endpoints public); `ALLOWED_EMAILS` - who may sign in; `SESSION_SECRET` - signs the session cookie |
 | Session cookie| `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_DOMAIN` - for cross-site prod use `none` + `true` |
 | Redis        | `REDIS_URL` - empty disables caching + the queue (the backend then indexes files itself); Docker Compose always sets it |
 | Telemetry    | `APPLICATIONINSIGHTS_CONNECTION_STRING` (optional) |
 | App          | `CORS_ORIGINS` (exact origins, no `*`), `LOG_LEVEL`, `MAX_UPLOAD_MB`, `HTTPS_REDIRECT`, `LOG_RETENTION_DAYS` (query logs and traces older than this are deleted, default 90) |
-| Frontend     | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_SHOW_TRACES` |
+| Frontend     | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_SHOW_TRACES`, `NEXT_PUBLIC_MAX_UPLOAD_MB` (keep equal to `MAX_UPLOAD_MB`; Docker Compose does) |
+| Docker Compose | `BACKEND_PORT`, `FRONTEND_PORT` |
 
 > `.env` is gitignored. Never commit real keys; rotate them if they ever leak.
 
 ### Authentication
 
 Optional, off by default. Set `GOOGLE_CLIENT_ID` (backend) + `NEXT_PUBLIC_GOOGLE_CLIENT_ID`
-(frontend, same value) to require Google sign-in. The session is a verified Google ID token
-stored in an **HttpOnly cookie** (`SameSite`/`Secure` configurable), so scripts cannot read it after
-sign-in. It lasts one hour, then the app returns to the sign-in screen. Any Google account can sign in: there is no
-allow-list, so restrict access before using real data.
+(frontend, same value) to require Google sign-in. Google's ID token is verified once, at sign-in,
+and exchanged for the app's own signed session token, stored in an **HttpOnly cookie**
+(`SameSite`/`Secure` configurable), so scripts cannot read it. The session lasts 12 hours, then
+the app returns to the sign-in screen. Signing out ends it at once on every replica when Redis is
+configured.
+
+Set `ALLOWED_EMAILS` to a comma-separated list of addresses or whole domains
+(`anna@example.com,@example.org`) to decide who gets in. Left empty, **any Google account can sign
+in** and use your Azure quota. The list is checked on every request, so removing someone takes
+effect at once. Set `SESSION_SECRET` to a long random value shared by all replicas: without it each
+process invents its own, and everyone is signed out on every restart or deploy.
 
 `CORS_ORIGINS` must list exact frontend origins. Never use `*`: the server would then accept
 credentialed requests from any website. A frontend and API on different sites need
@@ -220,10 +234,13 @@ hidden from every signed-in user.
 ## Adding your first document
 
 Supported formats: **PDF, Word (.docx), Excel (.xlsx), CSV**. Legacy binary `.doc`/`.xls` are
-rejected with a clear message (save as `.docx`/`.xlsx`). A file is refused, with a message on the
-Dokumenty page, above `MAX_UPLOAD_MB` (50 MB), 100 MB unpacked, 2000 PDF pages, 20 million
-spreadsheet cells or 5000 fragments, or when a PDF takes more than 5 minutes to read. CSV may be
-UTF-8 or Windows-1250. Every other request body is limited to 1 MB.
+rejected with a clear message (save as `.docx`/`.xlsx`). A file above `MAX_UPLOAD_MB` (50 MB) is
+refused at once, with a message in the chat, and no document is created. A file that is accepted
+can still fail while it is indexed, with the reason shown on the Dokumenty page: above 100 MB
+unpacked, 20 MB of XML in a Word file, 2000 PDF pages, 20 million spreadsheet cells, 200,000 cells
+or a 63-column span in a Word table, 10 million characters of text or 5000 fragments, or when a PDF
+takes more than 5 minutes to read. CSV may be UTF-8 or Windows-1250. Every other request body is
+limited to 1 MB.
 
 1. Open http://localhost:3000
 2. Attach a file with the `+` button. The Dokumenty page shows its status: *Oczekuje*,
@@ -258,9 +275,9 @@ azure-rag/
 
 These commands need [uv](https://docs.astral.sh/uv/) and Node.js 24 or newer.
 
-- Backend (`backend/`): `uv run ruff check .` + `uv run black .`
+- Backend (`backend/`): `uv run ruff check .` + `uv run ruff format .`
 - Tests (`backend/`): `uv run pytest`
-- Frontend (`frontend/`): `npm run lint` + `npm test` (citation matching)
+- Frontend (`frontend/`): `npm run lint` + `npm test` (citation matching, answer stream)
 - Infrastructure (`infra/`): `terraform validate` + `terraform test`
 
 **Pre-commit hooks** run the linters and formatters, but not the tests, on `git commit`. ESLint needs
@@ -292,20 +309,35 @@ Works locally:
 - Ingestion of PDF, Word, Excel and CSV, and hybrid search with citations.
 - Streaming chat with saved conversations, optionally limited to attached files.
 - Agent with `search_documents`, `compare_documents` (two searches side by side) and `calculator`.
+  It gets at most five rounds of tool calls per question, and like classic answers its reply is
+  capped at 2048 tokens. `/api/chat` accepts at most 50 `document_ids`.
 - Google sign-in, per-user rate limits, Redis cache and ingestion queue.
-- Request timeline of each completed chat answer. Its menu link is hidden until
+- Request timeline of each saved chat answer, also one interrupted after it had produced some
+  text. Its menu link is hidden until
   `NEXT_PUBLIC_SHOW_TRACES=true`.
 
 Not done yet:
 
 - The Terraform configuration has never been applied to a real subscription and the deploy
   workflows have never run. See `infra/README.md`.
+- Sign-in fails in Safari until the app runs on your own domain: Terraform takes `app_domain` and
+  `api_domain`, but the DNS records and one certificate command are manual (`infra/README.md`,
+  section 4).
 - The apps sign in to Postgres as its admin user and to Azure OpenAI, AI Search and Blob with
   keys, not with their managed identity. The connection to Postgres is encrypted, but the
   server's certificate is not verified.
 - The API reference at `/docs` is public, also with sign-in on.
 - Document analysis reads the first 30 fragments, so it covers only the start of a long file.
-- The frontend has automated tests for citation matching only.
+- The frontend has automated tests for citation matching and for reading the answer stream
+  (cut-off connections, Stop), not for its pages.
+- Migrations run when a new backend revision starts, while the old one still serves. `0008` drops
+  columns the previous version still reads: when upgrading a live database, stop the old backend
+  and worker first, or they fail (documents, saving answers) until the rollout ends and the old
+  worker can mark files it was indexing as failed. `0008` also deletes the query-log rows that
+  chat used to write (the questions and answers stay in the conversations); a downgrade does not
+  bring them back.
+- Worker replicas follow the larger of queued and running jobs, not their sum: with one file
+  being indexed, a second one waits until two are queued.
 - Rate limits are shared between replicas only when Redis is configured. A caller who is not
   signed in is counted by the last `X-Forwarded-For` entry, which is right behind exactly one proxy.
 - Search stems Polish words only in an index created by this version: for an older one, set a new
