@@ -13,6 +13,8 @@ Without Redis, routers/documents.py uses a FastAPI BackgroundTask instead.
 """
 
 import asyncio
+import contextlib
+import signal
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -161,10 +163,10 @@ async def _process_one(client: aioredis.Redis, raw: str) -> None:
     await _finish(client, raw)
 
 
-async def _consume(client: aioredis.Redis) -> None:
+async def _consume(client: aioredis.Redis, stop: asyncio.Event | None = None) -> None:
     backoff = 1.0
     next_sweep = 0.0
-    while True:
+    while not (stop and stop.is_set()):
         try:
             await _recover_unfinished(client)
             if time.monotonic() >= next_sweep:
@@ -203,7 +205,11 @@ async def run_worker() -> None:
         # The indexer clears cached searches through this client once a document is indexed.
         await cache.init_redis(settings.redis_url)
         logger.info("worker_started", queue=QUEUE_KEY)
-        await _consume(client)
+        # Scaling in or a deploy sends SIGTERM: finish the file in hand, then leave the loop.
+        stop = asyncio.Event()
+        with contextlib.suppress(NotImplementedError):  # Windows has no loop signal handlers
+            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
+        await _consume(client, stop)
     finally:
         await cache.close_redis()
         await client.aclose()

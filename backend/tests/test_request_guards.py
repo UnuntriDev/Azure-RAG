@@ -155,9 +155,9 @@ async def test_unusable_correlation_id_is_replaced(sent):
 
     app = Starlette(routes=[Route("/", lambda _: PlainTextResponse("ok"))])
     app.add_middleware(CorrelationIdMiddleware)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        kept = await client.get("/", headers={"X-Correlation-ID": "abc-123.DEF_4"})
-        replaced = await client.get("/", headers={"X-Correlation-ID": sent.encode()})
+    async with _client(app) as ac:
+        kept = await ac.get("/", headers={"X-Correlation-ID": "abc-123.DEF_4"})
+        replaced = await ac.get("/", headers={"X-Correlation-ID": sent.encode()})
     assert kept.headers["X-Correlation-ID"] == "abc-123.DEF_4"
     assert len(replaced.headers["X-Correlation-ID"]) == 36
 

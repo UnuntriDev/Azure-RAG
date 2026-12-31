@@ -19,28 +19,32 @@ from openai import AsyncAzureOpenAI
 from sqlalchemy import Text, cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import auth_deps, get_current_user, owns
+from app.auth import auth_deps, get_current_user, owns, select_owned
 from app.config import Settings, get_settings
 from app.db.models import Conversation, Document, Message, QueryLog
 from app.db.session import get_db
 from app.dependencies import get_blob_service, get_openai_client, get_search_client
+from app.middleware import DOCUMENTS_PREFIX, UPLOAD_ROUTE, upload_too_large
 from app.pagination import paginate
 from app.rate_limit import ANALYZE_LIMIT, UPLOAD_LIMIT, limiter
 from app.schemas.analysis import DocumentAnalysis
 from app.schemas.documents import DocumentRead, DocumentUploadResponse
 from app.schemas.pagination import CursorPage
 from app.services.cache import invalidate_search_cache
-from app.services.generation.analyzer import MAX_CHUNKS, analyze_document
+from app.services.generation.analyzer import analyze_document
 from app.services.ingestion.indexer import ingest_document, stale_documents
 from app.services.ingestion.parsers import validate_upload
 from app.services.storage.blob import blob_name_for, delete_file, upload_file
 from app.services.storage.search import delete_document_chunks, fetch_document_chunks
 from app.worker import enqueue_ingestion
 
-router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=auth_deps())
+router = APIRouter(prefix=DOCUMENTS_PREFIX, tags=["documents"], dependencies=auth_deps())
+
+# Keeps the prompt within the model's window: a long document is analysed by its beginning.
+MAX_ANALYZED_CHUNKS = 30
 
 
-@router.post("/upload", response_model=DocumentUploadResponse, status_code=201)
+@router.post(UPLOAD_ROUTE, response_model=DocumentUploadResponse, status_code=201)
 @limiter.limit(UPLOAD_LIMIT)
 async def upload_document(
     request: Request,
@@ -54,27 +58,30 @@ async def upload_document(
     filename = file.filename or ""
 
     max_bytes = settings.max_upload_mb * 1024 * 1024
-    too_large = f"Plik przekracza limit {settings.max_upload_mb} MB."
-    if file.size is not None and file.size > max_bytes:
+    too_large = upload_too_large(settings.max_upload_mb)
+    size = file.size or 0  # counted by the server while it received the file
+    if size > max_bytes:
         raise HTTPException(status_code=413, detail=too_large)
-
-    data = await file.read()
-    if not data:
+    if not size:
         raise HTTPException(status_code=400, detail="Plik jest pusty.")
-    if len(data) > max_bytes:
-        raise HTTPException(status_code=413, detail=too_large)
-    error = validate_upload(filename, data)
+    # The file stays on disk: only its first bytes are read here, and storage gets it in blocks.
+    error = validate_upload(filename, await file.read(8))
     if error:
         raise HTTPException(status_code=400, detail=error)
+    await file.seek(0)
 
     # id up-front so blob name and DB row share the same uuid
     doc_id = uuid.uuid4()
-    url = await upload_file(
-        blob, settings.azure_storage_container, blob_name_for(doc_id, filename), data
-    )
+    container, blob_name = settings.azure_storage_container, blob_name_for(doc_id, filename)
+    await upload_file(blob, container, blob_name, file.file, size)
 
-    db.add(Document(id=doc_id, filename=filename, blob_url=url, status="pending", user_id=user_id))
-    await db.commit()
+    db.add(Document(id=doc_id, filename=filename, status="pending", user_id=user_id))
+    try:
+        await db.commit()
+    except Exception:
+        # Without its row the file would belong to no one and nobody could delete it.
+        await delete_file(blob, container, blob_name)
+        raise
 
     enqueued = await enqueue_ingestion(doc_id)
     if not enqueued:
@@ -89,9 +96,7 @@ async def list_documents(
     db: AsyncSession = Depends(get_db),
     user_id: str | None = Depends(get_current_user),
 ) -> dict:
-    q = select(Document)
-    if user_id:
-        q = q.where(Document.user_id == user_id)
+    q = select_owned(Document, user_id)
     return await paginate(
         db, q, cursor=cursor, sort_column=Document.created_at, id_column=Document.id, limit=limit
     )
@@ -130,7 +135,9 @@ async def analyze(
     filename, chunk_count = doc.filename, doc.chunk_count or 0
     await db.commit()  # ends the read, so the slow Azure calls below hold no DB connection
 
-    chunks = await fetch_document_chunks(search, str(document_id), min(chunk_count, MAX_CHUNKS))
+    chunks = await fetch_document_chunks(
+        search, str(document_id), min(chunk_count, MAX_ANALYZED_CHUNKS)
+    )
     if not chunks:
         raise HTTPException(status_code=404, detail="Brak treści dokumentu w indeksie.")
 
@@ -140,23 +147,6 @@ async def analyze(
         filename,
         [c["content"] for c in chunks],
     )
-
-
-async def blank_deleted_sources(db: AsyncSession, sources: list[dict]) -> list[dict]:
-    """Blank fragments of documents that were deleted while the answer was being written."""
-    ids = {uuid.UUID(s["document_id"]) for s in sources}
-    if not ids:
-        return sources
-    # The share lock makes a delete wait for this save, so it also erases what is saved here.
-    alive = {
-        str(i)
-        for i in await db.scalars(
-            select(Document.id)
-            .where(Document.id.in_(ids))
-            .with_for_update(read=True, key_share=True)
-        )
-    }
-    return [s if s["document_id"] in alive else {**s, "content": ""} for s in sources]
 
 
 async def _erase_saved_fragments(db: AsyncSession, doc: Document) -> None:

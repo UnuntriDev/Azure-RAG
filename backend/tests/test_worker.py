@@ -175,11 +175,9 @@ class TestConsume:
         assert delays == [1.0, 2.0, 4.0, 8.0]
 
 
-async def test_lost_job_is_queued_again_once(redis, _engine, db_session):
+async def test_lost_job_is_queued_again_once(redis, session_factory, db_session):
     """Redis restarted, or the API died before queueing: the document would spin forever."""
     from datetime import UTC, datetime, timedelta
-
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from app.db.models import Document
     from app.services.ingestion import indexer
@@ -188,29 +186,25 @@ async def test_lost_job_is_queued_again_once(redis, _engine, db_session):
     lost, queued, fresh, done = (uuid.uuid4() for _ in range(4))
     db_session.add_all(
         [
-            Document(id=lost, filename="a", blob_url="", status="pending", updated_at=long_ago),
-            Document(
-                id=queued, filename="b", blob_url="", status="processing", updated_at=long_ago
-            ),
-            Document(id=fresh, filename="c", blob_url="", status="pending"),
-            Document(id=done, filename="d", blob_url="", status="indexed", updated_at=long_ago),
+            Document(id=lost, filename="a", status="pending", updated_at=long_ago),
+            Document(id=queued, filename="b", status="processing", updated_at=long_ago),
+            Document(id=fresh, filename="c", status="pending"),
+            Document(id=done, filename="d", status="indexed", updated_at=long_ago),
         ]
     )
     await db_session.commit()
     await redis.lpush(worker.PROCESSING_KEY, str(queued))
 
-    sessions = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
-    with patch.object(indexer, "SessionLocal", sessions):
+    with patch.object(indexer, "SessionLocal", session_factory):
         await worker._requeue_lost(redis)
         await worker._requeue_lost(redis)
     assert await redis.lrange(worker.QUEUE_KEY, 0, -1) == [str(lost)]
 
 
-async def test_old_logs_are_deleted_and_conversations_kept(_engine, db_session):
+async def test_old_logs_are_deleted_and_conversations_kept(session_factory, db_session):
     from datetime import UTC, datetime, timedelta
 
     from sqlalchemy import func, select
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from app.db.models import Conversation, QueryLog, Trace
 
@@ -239,11 +233,31 @@ async def test_old_logs_are_deleted_and_conversations_kept(_engine, db_session):
         )
     await db_session.commit()
 
-    sessions = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
-    with patch.object(worker, "SessionLocal", sessions):
+    with patch.object(worker, "SessionLocal", session_factory):
         await worker._delete_old_logs(90)
     counts = [
         await db_session.scalar(select(func.count()).select_from(model))
         for model in (Conversation, QueryLog, Trace)
     ]
     assert counts == [2, 1, 1]
+
+
+async def test_stop_finishes_the_job_in_hand_and_takes_no_other(redis):
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    await redis.lpush(worker.QUEUE_KEY, first, second)
+    stop = asyncio.Event()
+    done = []
+
+    async def ingest(document_id, **_):
+        stop.set()  # the signal arrives while the file is being indexed
+        await asyncio.sleep(0)
+        done.append(str(document_id))
+
+    with (
+        patch.object(worker, "ingest_document", ingest),
+        patch.object(worker, "_sweep", AsyncMock()),
+    ):
+        await worker._consume(redis, stop)
+    assert done == [first]
+    assert await redis.lrange(worker.QUEUE_KEY, 0, -1) == [second]
+    assert await redis.lrange(worker.PROCESSING_KEY, 0, -1) == []

@@ -71,8 +71,15 @@ class CorrelationIdMiddleware(BaseHTTPMiddleware):
         return response
 
 
-UPLOAD_PATH = "/api/documents/upload"
+# The documents router builds its upload route from these: the size limit applies to that path.
+DOCUMENTS_PREFIX = "/api/documents"
+UPLOAD_ROUTE = "/upload"
+UPLOAD_PATH = DOCUMENTS_PREFIX + UPLOAD_ROUTE
 MAX_JSON_BYTES = 1024 * 1024  # every request but the upload is a small JSON body
+
+
+def upload_too_large(max_upload_mb: int) -> str:
+    return f"Plik przekracza limit {max_upload_mb} MB."
 
 
 class BodySizeLimitMiddleware:
@@ -83,7 +90,7 @@ class BodySizeLimitMiddleware:
         self.app = app
         # 1 MB on top for the multipart framing; the upload endpoint checks the file itself.
         self.max_upload_bytes = (max_upload_mb + 1) * 1024 * 1024
-        self.upload_detail = f"Plik przekracza limit {max_upload_mb} MB."
+        self.upload_detail = upload_too_large(max_upload_mb)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":

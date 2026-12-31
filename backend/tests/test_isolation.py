@@ -29,7 +29,7 @@ SINGLE_ROW = {
     Trace: "/api/traces/{}",
 }
 FIELDS = {
-    Document: {"filename": "a.csv", "blob_url": "x", "status": "indexed", "chunk_count": 1},
+    Document: {"filename": "a.csv", "status": "indexed", "chunk_count": 1},
     Conversation: {"title": "t"},
     QueryLog: {
         "question": "q",
