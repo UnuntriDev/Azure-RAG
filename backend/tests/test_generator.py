@@ -8,6 +8,7 @@ from openai import OpenAIError
 
 from app.services.generation.generator import build_messages, standalone_question
 from app.services.generation.prompts import NOT_FOUND_MESSAGE, SYSTEM_PROMPT, get_prompt
+from app.services.retrieval.retriever import TOP_K
 
 
 class TestBuildMessages:
@@ -61,21 +62,13 @@ class TestBuildMessages:
         msgs_empty = build_messages("q", self.CHUNKS, history=[])
         assert len(msgs_none) == len(msgs_empty)
 
-    def test_context_token_budget_drops_excess_chunks(self):
-        big_chunks = [
-            {"filename": f"doc{i}.pdf", "location": f"s. {i}", "content": "word " * 300}
-            for i in range(10)
+    def test_every_source_shown_to_the_user_reaches_the_model(self):
+        long_name = "Umowa najmu lokalu użytkowego w Krakowie z załącznikami " * 4 + ".docx"
+        chunks = [
+            {"filename": long_name, "location": f"s. {i}", "content": "słowo " * 600}
+            for i in range(TOP_K)
         ]
-        msgs = build_messages("q", big_chunks, max_context_tokens=2000)
-        user_msg = msgs[-1]["content"]
-        assert "[1]" in user_msg
-        assert "[10]" not in user_msg
-
-    def test_all_chunks_fit_when_small(self):
-        msgs = build_messages("q", self.CHUNKS, max_context_tokens=4000)
-        user_msg = msgs[-1]["content"]
-        assert "[1]" in user_msg
-        assert "[2]" in user_msg
+        assert f"[{TOP_K}] (" in build_messages("q", chunks)[-1]["content"]
 
 
 class TestPrompts:

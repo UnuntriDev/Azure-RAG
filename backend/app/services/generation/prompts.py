@@ -51,6 +51,11 @@ Cytowania:
 - Nie wymyślaj nazw plików ani lokalizacji. Używaj tylko tych z nagłówków fragmentów."""
 
 
+def format_chunk(chunk: dict) -> str:
+    """A fragment as a model sees it, with the names it has to cite."""
+    return f"({chunk['filename']}, {chunk['location']})\n{chunk['content']}"
+
+
 def get_prompt(version: str) -> str:
     """Full classic-RAG system prompt for a given version."""
     if version not in _STYLE:

@@ -11,11 +11,13 @@ from langchain_core.tools import StructuredTool
 from openai import AsyncAzureOpenAI
 
 from app.config import Settings
+from app.services.generation.prompts import format_chunk
 from app.services.retrieval.retriever import hybrid_search
 
 # The model picks the expression, so its cost has to be bounded: 9**9**9 would hang the process.
 MAX_EXPRESSION_CHARS = 1000
 MAX_DIGITS = 100
+_COMPARED_CHUNKS = 5  # per side
 
 
 def _bounded_pow(base: float, exponent: float) -> float:
@@ -68,7 +70,7 @@ def calculate(expression: str) -> str:
 def _format_chunks(chunks: list[dict]) -> str:
     if not chunks:
         return "Brak pasujących fragmentów."
-    return "\n\n".join(f"({c['filename']}, {c['location']})\n{c['content']}" for c in chunks)
+    return "\n\n".join(format_chunk(c) for c in chunks)
 
 
 def build_tools(
@@ -106,6 +108,7 @@ def build_tools(
             embedding_deployment,
             query_a,
             user_id=user_id,
+            top_k=_COMPARED_CHUNKS,
             document_ids=document_ids,
             semantic_config=semantic_config,
         )
@@ -115,6 +118,7 @@ def build_tools(
             embedding_deployment,
             query_b,
             user_id=user_id,
+            top_k=_COMPARED_CHUNKS,
             document_ids=document_ids,
             semantic_config=semantic_config,
         )

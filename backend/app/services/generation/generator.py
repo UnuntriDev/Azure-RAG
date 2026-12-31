@@ -4,11 +4,9 @@ import logging
 
 from openai import AsyncAzureOpenAI, OpenAIError
 
-from app.services.generation.prompts import SYSTEM_PROMPT
-from app.services.tokenizer import encode
+from app.services.generation.prompts import SYSTEM_PROMPT, format_chunk
 
 TEMPERATURE = 0.1  # low, for repeatable answers
-MAX_CONTEXT_TOKENS = 5000  # fits TOP_K full fragments
 MAX_ANSWER_TOKENS = 2048
 
 logger = logging.getLogger(__name__)
@@ -19,23 +17,13 @@ def build_messages(
     chunks: list[dict],
     history: list[dict] | None = None,
     system_prompt: str | None = None,
-    max_context_tokens: int = MAX_CONTEXT_TOKENS,
 ) -> list[dict]:
     """System prompt + optional history + user turn with numbered context fragments.
 
-    Chunks are added in order until the token budget runs out. The rest are dropped.
+    All chunks go in: they are shown to the user as the sources of the answer. TOP_K and the
+    chunk size keep the prompt short.
     """
-    context_parts: list[str] = []
-    total = 0
-    for i, c in enumerate(chunks, start=1):
-        part = f"[{i}] ({c['filename']}, {c['location']})\n{c['content']}"
-        tokens = len(encode(part))
-        if total + tokens > max_context_tokens:
-            break
-        context_parts.append(part)
-        total += tokens
-
-    context = "\n\n".join(context_parts)
+    context = "\n\n".join(f"[{i}] {format_chunk(c)}" for i, c in enumerate(chunks, start=1))
     messages: list[dict] = [{"role": "system", "content": system_prompt or SYSTEM_PROMPT}]
     if history:
         messages.extend(history)
