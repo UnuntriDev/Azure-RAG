@@ -23,7 +23,6 @@ async def _insert_doc(
     doc = Document(
         id=uuid.uuid4(),
         filename=filename,
-        blob_url="https://blob.test/test.pdf",
         status=status,
         user_id=user_id,
         chunk_count=chunk_count,
@@ -149,7 +148,7 @@ async def test_delete_erases_the_text_saved_with_answers(
 
 async def test_answer_finished_after_a_delete_does_not_keep_the_text(db_session: AsyncSession):
     """A document deleted while an answer streams must not come back through its sources."""
-    from app.routers.documents import blank_deleted_sources
+    from app.services.sources import blank_deleted_sources
 
     kept = await _insert_doc(db_session)
     gone = str(uuid.uuid4())
@@ -159,3 +158,31 @@ async def test_answer_finished_after_a_delete_does_not_keep_the_text(db_session:
     ]
 
     assert [s["content"] for s in await blank_deleted_sources(db_session, sources)] == ["stays", ""]
+
+
+async def test_upload_stores_the_whole_file(client: AsyncClient):
+    """Only the first bytes are read for the format check; storage must still get all of them."""
+    stored = []
+
+    async def keep(_client, _container, _name, stream, length):
+        stored.append((stream.read(), length))
+
+    body = b"%PDF-1.7 " + b"x" * 2_000_000  # large enough to be kept on disk, not in memory
+    with (
+        patch("app.routers.documents.upload_file", keep),
+        patch("app.routers.documents.enqueue_ingestion", AsyncMock(return_value=True)),
+    ):
+        resp = await client.post("/api/documents/upload", files={"file": ("a.pdf", body)})
+    assert resp.status_code == 201
+    assert stored == [(body, len(body))]
+
+
+async def test_upload_leaves_no_file_behind_when_the_database_fails(client: AsyncClient):
+    with (
+        patch("app.routers.documents.upload_file", AsyncMock()),
+        patch("app.routers.documents.delete_file", AsyncMock()) as delete,
+        patch.object(AsyncSession, "commit", AsyncMock(side_effect=RuntimeError("db down"))),
+        pytest.raises(RuntimeError),
+    ):
+        await client.post("/api/documents/upload", files={"file": ("a.csv", b"a,b\n1,2\n")})
+    assert delete.await_args.args[2].endswith(".csv")

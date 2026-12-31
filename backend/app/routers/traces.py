@@ -3,10 +3,9 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import auth_deps, get_current_user, owns
+from app.auth import auth_deps, get_current_user, owns, select_owned
 from app.db.models import Trace
 from app.db.session import get_db
 from app.pagination import paginate
@@ -23,9 +22,7 @@ async def list_traces(
     db: AsyncSession = Depends(get_db),
     user_id: str | None = Depends(get_current_user),
 ) -> dict:
-    q = select(Trace)
-    if user_id:
-        q = q.where(Trace.user_id == user_id)
+    q = select_owned(Trace, user_id)
     return await paginate(
         db, q, cursor=cursor, sort_column=Trace.created_at, id_column=Trace.id, limit=limit
     )

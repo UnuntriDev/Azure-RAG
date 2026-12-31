@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import fakeredis
 import pytest
 from azure.search.documents.indexes.models import SemanticSearch
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth import get_current_user
 from app.db.models import Document
@@ -135,24 +134,18 @@ async def test_agent_tools_search_as_the_signed_in_user():
     assert search.filters == ["user_id eq 'alice'"] * 3
 
 
-async def test_ingestion_stores_the_owner_with_every_chunk(_engine, db_session):
-    doc = Document(
-        id=uuid.uuid4(), filename="a.pdf", blob_url="x", status="pending", user_id="alice"
-    )
+async def test_ingestion_stores_the_owner_with_every_chunk(
+    expiring_session_factory, indexer_without_azure, db_session
+):
+    doc = Document(id=uuid.uuid4(), filename="a.pdf", status="pending", user_id="alice")
     db_session.add(doc)
     await db_session.commit()
 
     upload = AsyncMock()
+    parse = MagicMock(return_value=[ParsedSegment("treść", 1, "s. 1")])
+    embed = AsyncMock(return_value=[[0.1]])
     with (
-        patch.object(indexer, "SessionLocal", async_sessionmaker(_engine, class_=AsyncSession)),
-        patch.object(indexer, "make_blob_service_client", return_value=AsyncMock()),
-        patch.object(indexer, "make_openai_client", return_value=AsyncMock()),
-        patch.object(indexer, "make_index_client", return_value=AsyncMock()),
-        patch.object(indexer, "make_search_client", return_value=AsyncMock()),
-        patch.object(indexer, "ensure_index", AsyncMock()),
-        patch.object(indexer, "download_file", AsyncMock(return_value=b"")),
-        patch.object(indexer, "parse_document", return_value=[ParsedSegment("treść", 1, "s. 1")]),
-        patch.object(indexer, "embed_texts", AsyncMock(return_value=[[0.1]])),
+        indexer_without_azure(expiring_session_factory, AsyncMock(), parse, embed),
         patch.object(indexer, "upload_chunks", upload),
     ):
         await indexer.ingest_document(doc.id)

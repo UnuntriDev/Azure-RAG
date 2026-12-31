@@ -6,6 +6,10 @@ from langchain_openai import AzureChatOpenAI
 from langgraph.prebuilt import create_react_agent
 
 from app.config import Settings
+from app.services.generation.generator import MAX_ANSWER_TOKENS
+
+# Five rounds of tool calls (two steps each), the answer, and the step LangGraph needs to finish.
+AGENT_RECURSION_LIMIT = 12
 
 
 def make_chat_model(settings: Settings) -> AzureChatOpenAI:
@@ -15,6 +19,7 @@ def make_chat_model(settings: Settings) -> AzureChatOpenAI:
         "api_version": settings.azure_openai_api_version,
         "azure_deployment": settings.azure_openai_chat_deployment,
         "temperature": 0.1,
+        "max_tokens": MAX_ANSWER_TOKENS,
         "timeout": 60,
         "max_retries": 2,
     }

@@ -2,15 +2,18 @@
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessageChunk
+from langchain_core.outputs import ChatGenerationChunk
+from langchain_core.tools import tool
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import Conversation, Message, QueryLog, Trace
+from app.db.models import Conversation, Message, Trace
 from app.routers import chat as chat_module
 from app.schemas.chat import ChatRequest
 
@@ -26,23 +29,23 @@ CHUNK = {
 
 
 @pytest.fixture()
-def sessions(_engine):
-    factory = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
+def sessions(session_factory):
     with (
-        patch.object(chat_module, "SessionLocal", factory),
+        patch.object(chat_module, "SessionLocal", session_factory),
         patch.object(chat_module, "hybrid_search", AsyncMock(return_value=[CHUNK])),
+        patch.object(chat_module, "standalone_question", AsyncMock(return_value="Czynsz w B?")),
         patch.object(chat_module.limiter, "enabled", False),
     ):
-        yield factory
+        yield session_factory
 
 
-async def _start(db, tokens, conversation_id=None):
-    """Call the endpoint in classic RAG mode and return its event iterator."""
+async def _start(db, tokens, conversation_id=None, agent=False):
+    """Call the endpoint (classic RAG mode by default) and return its event iterator."""
     openai = MagicMock()
     openai.chat.completions.create = AsyncMock(return_value=tokens)
     response = await chat_module.chat(
         request=MagicMock(),
-        req=ChatRequest(question="Pytanie?", agent=False, conversation_id=conversation_id),
+        req=ChatRequest(question="Pytanie?", agent=agent, conversation_id=conversation_id),
         db=db,
         search=MagicMock(),
         openai_client=openai,
@@ -172,7 +175,7 @@ async def test_answer_cut_by_the_length_limit_says_so(sessions):
     assert await _answers(sessions) == [("Ala" + chat_module.CUT_OFF_NOTE, 1)]
 
 
-async def test_follow_up_question_is_searched_with_the_one_before(sessions):
+async def test_follow_up_question_is_rewritten_before_the_search(sessions):
     async with sessions() as db:
         conv = Conversation(title="Umowy")
         db.add(conv)
@@ -186,22 +189,121 @@ async def test_follow_up_question_is_searched_with_the_one_before(sessions):
     async with sessions() as db:
         async for _ in await _start(db, _tokens("x"), conversation_id=conv_id):
             pass
-    assert chat_module.hybrid_search.await_args.args[3] == "Jaki jest czynsz w umowie A?\nPytanie?"
+    history, question = chat_module.standalone_question.await_args.args[2:]
+    assert [m["content"] for m in history] == ["Jaki jest czynsz w umowie A?", "2000 zł"]
+    assert question == "Pytanie?"
+    assert chat_module.hybrid_search.await_args.args[3] == "Czynsz w B?"
 
 
-async def test_deleting_a_conversation_removes_its_logs_and_traces(sessions):
+async def test_first_question_is_searched_as_asked(sessions):
+    async with sessions() as db:
+        async for _ in await _start(db, _tokens("x")):
+            pass
+    chat_module.standalone_question.assert_not_awaited()
+    assert chat_module.hybrid_search.await_args.args[3] == "Pytanie?"
+
+
+async def test_deleting_a_conversation_removes_its_traces(sessions):
     async with sessions() as db:
         events = [_parse(e) async for e in await _start(db, _tokens("Ala"))]
     conversation_id = events[0][1]["id"]
     async with sessions() as db:
-        db.add(
-            QueryLog(
-                question="inna rozmowa", answer="a", sources=[], prompt_version="v1", latency_ms=1
-            )
-        )
-        await db.commit()
         await chat_module.delete_conversation(
             chat_module.uuid.UUID(conversation_id), db=db, user_id=None
         )
-        assert [q.question for q in await db.scalars(select(QueryLog))] == ["inna rozmowa"]
         assert list(await db.scalars(select(Trace))) == []
+
+
+async def _conversation(sessions, *messages):
+    """Save (role, content) messages one second apart and return the conversation id."""
+    start = datetime(2020, 1, 1, tzinfo=UTC)
+    async with sessions() as db:
+        conv = Conversation(title="t")
+        db.add(conv)
+        await db.flush()
+        for i, (role, content) in enumerate(messages):
+            created_at = start + timedelta(seconds=i)
+            db.add(
+                Message(conversation_id=conv.id, role=role, content=content, created_at=created_at)
+            )
+        await db.commit()
+        return conv.id
+
+
+async def _ask(sessions, conversation_id):
+    """Ask "Pytanie?" and return the history the model got with it."""
+    with patch.object(chat_module, "build_messages", wraps=chat_module.build_messages) as build:
+        async with sessions() as db:
+            async for _ in await _start(db, _tokens("x"), conversation_id=conversation_id):
+                pass
+    return [m["content"] for m in build.call_args.kwargs["history"] or []]
+
+
+async def test_model_gets_only_the_newest_messages_in_order(sessions):
+    texts = [f"m{i}" for i in range(30)]
+    roles = ["user", "assistant"] * 15
+    conv_id = await _conversation(sessions, *zip(roles, texts, strict=True))
+    assert await _ask(sessions, conv_id) == texts[-20:]
+
+
+@pytest.mark.parametrize(
+    ("answer", "times_saved", "history"),
+    [
+        ([], 1, []),
+        ([("assistant", "Część")], 2, ["Pytanie?", "Część"]),
+    ],
+)
+async def test_retry_saves_the_question_again_only_after_an_answer(
+    sessions, answer, times_saved, history
+):
+    conv_id = await _conversation(sessions, ("user", "Pytanie?"), *answer)
+    assert await _ask(sessions, conv_id) == history
+    async with sessions() as db:
+        questions = list(await db.scalars(select(Message.content).where(Message.role == "user")))
+    assert questions == ["Pytanie?"] * times_saved
+
+
+class _SearchingModel(BaseChatModel):
+    """Asks for a tool the given number of times, then answers."""
+
+    rounds: int
+
+    @property
+    def _llm_type(self):
+        return "fake"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, *args, **kwargs):
+        raise NotImplementedError
+
+    def _stream(self, messages, *args, **kwargs):
+        if sum(m.type == "tool" for m in messages) < self.rounds:
+            call = {"name": "search", "args": "{}", "id": str(len(messages)), "index": 0}
+            chunk = AIMessageChunk(content="", tool_call_chunks=[call])
+        else:
+            chunk = AIMessageChunk(content="Ala")
+        yield ChatGenerationChunk(message=chunk)
+
+
+@pytest.mark.parametrize(
+    ("rounds", "last_event", "answers"), [(5, "done", [("Ala", 0)]), (6, "error", [])]
+)
+async def test_agent_out_of_steps_fails_instead_of_saving_an_empty_answer(
+    sessions, rounds, last_event, answers
+):
+    @tool
+    def search() -> str:
+        """Search."""
+        return "tekst"
+
+    with (
+        patch.object(chat_module, "chat_model", return_value=_SearchingModel(rounds=rounds)),
+        patch.object(chat_module, "build_tools", return_value=[search]),
+    ):
+        async with sessions() as db:
+            events = [_parse(e) async for e in await _start(db, None, agent=True)]
+    assert [name for name, _ in events].count("tool") == 5
+    assert events[-1][0] == last_event
+    assert await _answers(sessions) == answers

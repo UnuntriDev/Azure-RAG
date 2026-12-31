@@ -19,13 +19,12 @@ FAKE_PAYLOAD = {
 
 
 @pytest.fixture()
-async def auth_client(_engine):
+async def auth_client(expiring_session_factory):
     """Client with auth ENABLED and Google verification mocked."""
-    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
     with (
         patch("app.auth.AUTH_ENABLED", True),
         patch("app.auth._s", MagicMock(google_client_id="fake-client-id")),
+        patch("app.services.cache._revoked", set()),  # sign-ins must not leak between tests
         patch("app.routers.auth_routes.AUTH_ENABLED", True),
         patch("app.rate_limit.limiter", MagicMock(limit=lambda *a, **kw: lambda fn: fn)),
     ):
@@ -35,10 +34,8 @@ async def auth_client(_engine):
 
         app = create_app()
 
-        factory = async_sessionmaker(_engine, expire_on_commit=True, class_=AsyncSession)
-
         async def override_db():
-            async with factory() as session:
+            async with expiring_session_factory() as session:
                 yield session
 
         app.dependency_overrides[get_db] = override_db
@@ -71,9 +68,9 @@ class TestLoginEndpoint:
         assert body["name"] == "Test User"
         assert body["email"] == "test@example.com"
 
-        cookies = resp.cookies
-        assert SESSION_COOKIE in cookies
-        assert cookies[SESSION_COOKIE] == "valid-google-token"
+        # Our own token: Google's would end the session after an hour.
+        assert resp.cookies[SESSION_COOKIE] != "valid-google-token"
+        assert (await auth_client.get("/api/auth/me")).json()["email"] == "test@example.com"
 
     async def test_login_rejects_invalid_token(self, auth_client: AsyncClient):
         with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
@@ -101,7 +98,10 @@ class TestLogoutEndpoint:
             assert (await auth_client.get("/api/documents", headers=bearer)).status_code == 200
 
             if sent_as == "cookie":
-                auth_client.cookies.set(SESSION_COOKIE, "valid-google-token")
+                login = await auth_client.post(
+                    "/api/auth/login", json={"id_token": "valid-google-token"}
+                )
+                bearer = {"Authorization": f"Bearer {login.cookies[SESSION_COOKIE]}"}
                 await auth_client.post("/api/auth/logout")
                 auth_client.cookies.clear()
             else:
@@ -111,14 +111,14 @@ class TestLogoutEndpoint:
             login = await auth_client.post(
                 "/api/auth/login", json={"id_token": "valid-google-token"}
             )
-            assert login.status_code == 401
+            assert login.status_code == 401  # nor can the Google token open a new session
 
 
 class TestMeEndpoint:
     async def test_me_returns_user_with_valid_cookie(self, auth_client: AsyncClient):
         with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
-            auth_client.cookies.set(SESSION_COOKIE, "valid-google-token")
-            resp = await auth_client.get("/api/auth/me")
+            await auth_client.post("/api/auth/login", json={"id_token": "valid-google-token"})
+        resp = await auth_client.get("/api/auth/me")
         assert resp.status_code == 200
         assert resp.json()["sub"] == "google-uid-123"
 
@@ -130,8 +130,8 @@ class TestMeEndpoint:
 class TestCookieAuth:
     async def test_request_with_cookie_is_authorized(self, auth_client: AsyncClient):
         with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
-            auth_client.cookies.set(SESSION_COOKIE, "valid-google-token")
-            resp = await auth_client.get("/api/documents")
+            await auth_client.post("/api/auth/login", json={"id_token": "valid-google-token"})
+        resp = await auth_client.get("/api/documents")  # Google is no longer asked
         assert resp.status_code == 200
 
     async def test_request_without_credentials_returns_401(self, auth_client: AsyncClient):
@@ -145,3 +145,55 @@ class TestCookieAuth:
                 headers={"Authorization": "Bearer valid-google-token"},
             )
         assert resp.status_code == 200
+
+
+class TestSession:
+    async def _login(self, client: AsyncClient) -> str:
+        with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
+            resp = await client.post("/api/auth/login", json={"id_token": "valid-google-token"})
+        return resp.cookies[SESSION_COOKIE]
+
+    async def test_altered_session_is_refused(self, auth_client: AsyncClient):
+        import base64
+        import json
+
+        body, _, signature = (await self._login(auth_client)).rpartition(".")
+        claims = json.loads(base64.urlsafe_b64decode(body))
+        forged = base64.urlsafe_b64encode(json.dumps({**claims, "sub": "someone-else"}).encode())
+        auth_client.cookies.set(SESSION_COOKIE, f"{forged.decode()}.{signature}")
+        assert (await auth_client.get("/api/documents")).status_code == 401
+
+    async def test_session_ends_after_its_lifetime(self, auth_client: AsyncClient):
+        from app.auth import SESSION_SECONDS, time
+
+        await self._login(auth_client)
+        later = time.time() + SESSION_SECONDS + 1
+        with patch("app.auth.time.time", return_value=later):
+            assert (await auth_client.get("/api/documents")).status_code == 401
+
+    async def test_session_cannot_renew_itself(self, auth_client: AsyncClient):
+        session = await self._login(auth_client)
+        resp = await auth_client.post("/api/auth/login", json={"id_token": session})
+        assert resp.status_code == 401
+
+    async def test_only_listed_accounts_get_in(self, auth_client: AsyncClient):
+        verified = {**FAKE_PAYLOAD, "email_verified": True}
+        with patch("app.auth.id_token.verify_oauth2_token", return_value=verified):
+            with patch("app.auth._ALLOWED", frozenset({"@other.com"})):
+                denied = await auth_client.post("/api/auth/login", json={"id_token": "t"})
+            with patch("app.auth._ALLOWED", frozenset({"@example.com"})):
+                allowed = await auth_client.post("/api/auth/login", json={"id_token": "t"})
+            with (
+                patch("app.auth._ALLOWED", frozenset({"@example.com"})),
+                patch("app.auth.id_token.verify_oauth2_token", return_value=FAKE_PAYLOAD),
+            ):
+                unverified = await auth_client.post("/api/auth/login", json={"id_token": "u"})
+        assert (denied.status_code, unverified.status_code, allowed.status_code) == (403, 403, 200)
+        # Taken off the list: the session they already hold stops working at once.
+        with patch("app.auth._ALLOWED", frozenset({"boss@example.com"})):
+            assert (await auth_client.get("/api/documents")).status_code == 401
+
+    async def test_session_from_before_the_list_needs_a_verified_address(self, auth_client):
+        await self._login(auth_client)  # no list yet, and Google has not verified this address
+        with patch("app.auth._ALLOWED", frozenset({"@example.com"})):
+            assert (await auth_client.get("/api/documents")).status_code == 401

@@ -10,9 +10,6 @@ ANALYSIS_SYSTEM_PROMPT = (
     "fragmentów. Nie dodawaj informacji spoza nich."
 )
 
-# Keeps the prompt within the model's window: a long document is analysed by its beginning.
-MAX_CHUNKS = 30
-
 
 async def analyze_document(
     client: AsyncAzureOpenAI,

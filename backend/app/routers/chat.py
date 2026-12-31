@@ -12,31 +12,36 @@ import json
 import logging
 import time
 import uuid
+from collections.abc import Sequence
 
 from azure.search.documents.aio import SearchClient
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from langgraph.errors import GraphRecursionError
 from openai import AsyncAzureOpenAI
-from sqlalchemy import func, select, update
+from sqlalchemy import Row, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.auth import auth_deps, get_current_user, owns
+from app.auth import auth_deps, get_current_user, owns, select_owned
 from app.config import Settings, get_settings
-from app.db.models import Conversation, Message, QueryLog, Trace
+from app.db.models import Conversation, Message, Trace
 from app.db.session import SessionLocal, get_db
 from app.dependencies import get_openai_client, get_search_client
 from app.observability.tracer import Tracer
 from app.pagination import paginate
 from app.rate_limit import CHAT_LIMIT, limiter
-from app.routers.documents import blank_deleted_sources
 from app.schemas.chat import ChatRequest, ConversationDetail, ConversationRead
 from app.schemas.pagination import CursorPage
 from app.schemas.query import Source
-from app.services.agent.graph import build_agent, chat_model
+from app.services.agent.graph import AGENT_RECURSION_LIMIT, build_agent, chat_model
 from app.services.agent.prompts import agent_prompt
 from app.services.agent.tools import build_tools
-from app.services.generation.generator import build_messages
+from app.services.generation.generator import (
+    MAX_ANSWER_TOKENS,
+    build_messages,
+    standalone_question,
+)
 from app.services.generation.prompts import (
     NOT_FOUND_MESSAGE,
     PROMPT_VERSION,
@@ -44,6 +49,7 @@ from app.services.generation.prompts import (
     get_prompt,
 )
 from app.services.retrieval.retriever import hybrid_search
+from app.services.sources import blank_deleted_sources
 from app.services.tokenizer import encode
 
 logger = logging.getLogger(__name__)
@@ -52,7 +58,6 @@ router = APIRouter(prefix="/api/chat", tags=["chat"], dependencies=auth_deps())
 
 MAX_HISTORY_TURNS = 10
 MAX_HISTORY_TOKENS = 3000
-MAX_ANSWER_TOKENS = 2048
 CUT_OFF_NOTE = "\n\n_Odpowiedź została ucięta, bo osiągnęła limit długości._"
 
 # asyncio keeps only weak references to tasks, so a save nobody awaits needs a strong one.
@@ -63,11 +68,11 @@ def _sse(event: str, data: dict | list) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def _history_from_messages(messages: list[Message]) -> list[dict]:
+def _history_from_messages(messages: Sequence[Row]) -> list[dict]:
     """Convert DB messages into OpenAI format: the newest that fit the budget, oldest first."""
     history: list[dict] = []
     total = 0
-    for m in reversed(messages[-(MAX_HISTORY_TURNS * 2) :]):
+    for m in reversed(messages):
         tokens = len(encode(m.content))
         if total + tokens > MAX_HISTORY_TOKENS:
             break
@@ -89,14 +94,12 @@ def _dedupe_sources(chunks: list[dict]) -> list[Source]:
     return out
 
 
-async def _save_answer(conversation_id: uuid.UUID, *rows: Message | QueryLog | Trace) -> bool:
+async def _save_answer(conversation_id: uuid.UUID, message: Message, trace: Trace) -> bool:
     """Store a finished or interrupted answer in its own short session. False if that failed."""
     try:
         async with SessionLocal() as db:
-            for row in rows:
-                if not isinstance(row, Trace):
-                    row.sources = await blank_deleted_sources(db, row.sources)
-            db.add_all(rows)
+            message.sources = await blank_deleted_sources(db, message.sources)
+            db.add_all([message, trace])
             await db.execute(
                 update(Conversation)
                 .where(Conversation.id == conversation_id)
@@ -122,13 +125,21 @@ async def chat(
 ):
     # Resolve or create conversation
     history: list[dict] = []
+    unanswered = False
     if req.conversation_id:
-        conv = await db.get(
-            Conversation, req.conversation_id, options=[selectinload(Conversation.messages)]
-        )
+        conv = await db.get(Conversation, req.conversation_id)
         if not conv or not owns(conv, user_id):
             raise HTTPException(status_code=404, detail="Konwersacja nie istnieje.")
-        history = _history_from_messages(conv.messages)
+        recent = await db.execute(
+            select(Message.role, Message.content)
+            .where(Message.conversation_id == conv.id)
+            .order_by(Message.created_at.desc())
+            .limit(MAX_HISTORY_TURNS * 2)
+        )
+        messages = recent.all()[::-1]
+        # A retry after a failed answer: the question is already saved.
+        unanswered = bool(messages) and messages[-1] == ("user", req.question)
+        history = _history_from_messages(messages[:-1] if unanswered else messages)
         conv.updated_at = func.now()  # a new message alone does not trigger the column's onupdate
     else:
         conv = Conversation(user_id=user_id)
@@ -137,7 +148,8 @@ async def chat(
     conv_id = conv.id
 
     # Persist user message
-    db.add(Message(conversation_id=conv_id, role="user", content=req.question))
+    if not unanswered:
+        db.add(Message(conversation_id=conv_id, role="user", content=req.question))
 
     # Auto-title from first user message
     if conv.title is None:
@@ -176,15 +188,6 @@ async def chat(
                         sources=sources,
                         latency_ms=latency_ms,
                     ),
-                    QueryLog(
-                        conversation_id=conv_id,
-                        user_id=user_id,
-                        question=req.question,
-                        answer=full_answer,
-                        sources=sources,
-                        prompt_version=version,
-                        latency_ms=latency_ms,
-                    ),
                     tracer.to_model(conversation_id=conv_id),
                 )
             )
@@ -204,7 +207,12 @@ async def chat(
 
                 agent_start = time.perf_counter()
                 tool_starts: dict[str, tuple[str, float]] = {}
-                async for ev in agent.astream_events({"messages": lc_messages}, version="v2"):
+                wants_tool = False
+                async for ev in agent.astream_events(
+                    {"messages": lc_messages},
+                    version="v2",
+                    config={"recursion_limit": AGENT_RECURSION_LIMIT},
+                ):
                     etype = ev["event"]
                     if etype == "on_tool_start":
                         tool_starts[ev["run_id"]] = (ev["name"], time.perf_counter())
@@ -220,6 +228,12 @@ async def chat(
                         if chunk.content:
                             full_answer += chunk.content
                             yield _sse("delta", {"content": chunk.content})
+                    elif etype == "on_chat_model_end":
+                        wants_tool = bool(ev["data"]["output"].tool_calls)
+
+                # Out of steps, create_react_agent drops the last tool call and ends as if done.
+                if wants_tool:
+                    raise GraphRecursionError
 
                 tracer.add(
                     "agent",
@@ -229,16 +243,20 @@ async def chat(
                 )
             else:
                 ret_start = time.perf_counter()
-                # "A w umowie B?" finds nothing by itself: search with the question before it too.
-                # The agent writes its own queries from the history, so it needs no such help.
-                previous = next(
-                    (m["content"] for m in reversed(history) if m["role"] == "user"), ""
-                )
+                # "A w umowie B?" finds nothing by itself. The agent writes its own queries from
+                # the history, so it needs no such help.
+                search_query = req.question
+                if history:
+                    search_query = await standalone_question(
+                        openai_client, settings.azure_openai_chat_deployment, history, req.question
+                    )
+                    tracer.add("rewrite", int((time.perf_counter() - ret_start) * 1000))
+                    ret_start = time.perf_counter()
                 chunks = await hybrid_search(
                     search,
                     openai_client,
                     settings.azure_openai_embedding_deployment,
-                    f"{previous}\n{req.question}".strip(),
+                    search_query,
                     user_id=user_id,
                     document_ids=doc_ids,
                     semantic_config=settings.azure_search_semantic_config or None,
@@ -293,13 +311,17 @@ async def chat(
             else:
                 yield _sse("error", {"detail": "Nie udało się zapisać odpowiedzi."})
 
-        except Exception:
+        except Exception as exc:
             logger.exception("SSE stream failed")
             if full_answer and save_task is None:  # keep the part the user has already read
                 start_save()
-            yield _sse(
-                "error", {"detail": "Nie udało się wygenerować odpowiedzi. Spróbuj ponownie."}
-            )
+            detail = "Nie udało się wygenerować odpowiedzi. Spróbuj ponownie."
+            if isinstance(exc, GraphRecursionError):
+                detail = (
+                    "Agent wykonał za dużo kroków i nie dokończył odpowiedzi. "
+                    "Zadaj prostsze pytanie albo podziel je na części."
+                )
+            yield _sse("error", {"detail": detail})
         except (asyncio.CancelledError, GeneratorExit):
             # The client went away: keep what was generated so far.
             if full_answer and save_task is None:
@@ -316,9 +338,7 @@ async def list_conversations(
     db: AsyncSession = Depends(get_db),
     user_id: str | None = Depends(get_current_user),
 ) -> dict:
-    q = select(Conversation)
-    if user_id:
-        q = q.where(Conversation.user_id == user_id)
+    q = select_owned(Conversation, user_id)
     return await paginate(
         db,
         q,

@@ -3,22 +3,21 @@ import time
 from azure.search.documents.aio import SearchClient
 from fastapi import APIRouter, Depends, Query, Request
 from openai import AsyncAzureOpenAI
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import auth_deps, get_current_user
+from app.auth import auth_deps, get_current_user, select_owned
 from app.config import Settings, get_settings
 from app.db.models import QueryLog
 from app.db.session import get_db
 from app.dependencies import get_openai_client, get_search_client
 from app.pagination import paginate
 from app.rate_limit import QUERY_LIMIT, limiter
-from app.routers.documents import blank_deleted_sources
 from app.schemas.pagination import CursorPage
 from app.schemas.query import QueryLogRead, QueryRequest, QueryResponse, Source
 from app.services.generation.generator import generate_answer
 from app.services.generation.prompts import NOT_FOUND_MESSAGE, PROMPT_VERSION
 from app.services.retrieval.retriever import hybrid_search
+from app.services.sources import blank_deleted_sources
 
 router = APIRouter(prefix="/api/query", tags=["query"], dependencies=auth_deps())
 
@@ -76,9 +75,7 @@ async def query_logs(
     db: AsyncSession = Depends(get_db),
     user_id: str | None = Depends(get_current_user),
 ) -> dict:
-    q = select(QueryLog)
-    if user_id:
-        q = q.where(QueryLog.user_id == user_id)
+    q = select_owned(QueryLog, user_id)
     return await paginate(
         db, q, cursor=cursor, sort_column=QueryLog.created_at, id_column=QueryLog.id, limit=limit
     )

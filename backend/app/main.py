@@ -73,6 +73,8 @@ async def lifespan(app: FastAPI):
 
     if not AUTH_ENABLED:
         logger.warning("auth_disabled", reason="GOOGLE_CLIENT_ID is empty: the whole API is public")
+    elif not settings.session_secret:
+        logger.warning("session_secret_missing", effect="sessions end when this process restarts")
     logger.info("startup", auth_enabled=AUTH_ENABLED, redis=redis_ok, app_insights=ai_ok)
     yield
     await openai_client.close()

@@ -12,7 +12,7 @@ _settings = get_settings()
 _connect_args = {"ssl": "require"} if _settings.db_ssl_require else {}
 
 # The server leaves about 35 connections to the app. A rollout runs old and new revisions together:
-# 2 x (3 replicas + 1 worker) = 8 processes, at most 4 connections each = 32.
+# 2 x (3 replicas with at most 4 connections each + 3 workers that use 1 at a time) = 30.
 _POOL_SIZE = 2
 _MAX_OVERFLOW = 2
 # Azure silently drops connections idle for 4 minutes, so none may get that old.

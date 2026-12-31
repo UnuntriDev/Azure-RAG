@@ -42,7 +42,6 @@ class TestDocumentsPagination:
             doc = Document(
                 id=uuid.uuid4(),
                 filename=f"doc_{i:03d}.pdf",
-                blob_url=f"https://blob.test/doc_{i}.pdf",
                 status="indexed",
                 chunk_count=1,
                 created_at=base + timedelta(microseconds=i * 100_000),

@@ -19,7 +19,6 @@ class Document(Base):
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
     )
     filename: Mapped[str] = mapped_column(Text, nullable=False)
-    blob_url: Mapped[str] = mapped_column(Text, nullable=False)
     # pending | processing | indexed | failed
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'pending'")
@@ -97,13 +96,6 @@ class QueryLog(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
-    )
-    # Set for chat answers, so deleting a conversation removes its copies of the text too.
-    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("conversations.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
     )
     user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     question: Mapped[str] = mapped_column(Text, nullable=False)

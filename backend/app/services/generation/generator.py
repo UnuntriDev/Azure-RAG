@@ -1,12 +1,17 @@
 """Answer generation."""
 
-from openai import AsyncAzureOpenAI
+import logging
+
+from openai import AsyncAzureOpenAI, OpenAIError
 
 from app.services.generation.prompts import SYSTEM_PROMPT
 from app.services.tokenizer import encode
 
 TEMPERATURE = 0.1  # low, for repeatable answers
 MAX_CONTEXT_TOKENS = 4000
+MAX_ANSWER_TOKENS = 2048
+
+logger = logging.getLogger(__name__)
 
 
 def build_messages(
@@ -49,6 +54,43 @@ async def generate_answer(
         model=deployment,
         messages=build_messages(question, chunks, system_prompt=system_prompt),
         temperature=TEMPERATURE,
-        max_tokens=2048,
+        max_tokens=MAX_ANSWER_TOKENS,
     )
     return (response.choices[0].message.content or "").strip()
+
+
+_STANDALONE_PROMPT = (
+    "Dostajesz ostatnią wymianę z rozmowy i nowe pytanie użytkownika. Przepisz nowe pytanie tak, "
+    "żeby było zrozumiałe bez rozmowy: wstaw to, do czego się odnosi. Jeśli jest już samodzielne "
+    "albo dotyczy innego tematu, zwróć je bez zmian. Zwróć tylko pytanie, nie odpowiadaj na nie."
+)
+
+
+async def standalone_question(
+    client: AsyncAzureOpenAI, deployment: str, history: list[dict], question: str
+) -> str:
+    """A follow-up such as "A w umowie B?" rewritten so that a search for it alone finds something.
+
+    Searching the previous question together with the new one was measured to replace three of
+    the five results once the topic changes. Only a help for the search: when the call fails or
+    its reply is cut off, the question is searched as asked.
+    """
+    exchange = "\n".join(f"{m['role']}: {m['content'][:500]}" for m in history[-2:])
+    try:
+        response = await client.chat.completions.create(
+            model=deployment,
+            messages=[
+                {"role": "system", "content": _STANDALONE_PROMPT},
+                {"role": "user", "content": f"{exchange}\n\nNowe pytanie: {question}"},
+            ],
+            temperature=0,
+            max_tokens=200,
+            timeout=10,
+        )
+    except OpenAIError as exc:
+        logger.warning("question_rewrite_failed: %s", type(exc).__name__)
+        return question
+    choice = response.choices[0]
+    if choice.finish_reason == "length":
+        return question
+    return (choice.message.content or "").strip() or question

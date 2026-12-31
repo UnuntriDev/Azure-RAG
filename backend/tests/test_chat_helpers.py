@@ -37,11 +37,6 @@ class TestHistoryFromMessages:
             {"role": "assistant", "content": "Witaj"},
         ]
 
-    def test_truncation_to_max_turns(self):
-        msgs = [self._msg("user" if i % 2 == 0 else "assistant", f"msg{i}") for i in range(30)]
-        result = _history_from_messages(msgs)
-        assert len(result) == 20  # MAX_HISTORY_TURNS=10 × 2 roles
-
     def test_empty(self):
         assert _history_from_messages([]) == []
 

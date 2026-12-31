@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from azure.core.exceptions import ResourceNotFoundError
 from sqlalchemy import delete
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Document
 from app.services.ingestion import indexer
@@ -70,30 +69,20 @@ async def test_analysis_reads_the_first_chunks_in_order():
 
 
 @pytest.fixture()
-async def ingest(_engine, db_session):
+async def ingest(session_factory, indexer_without_azure):
     """Runs ingestion of a 150-chunk document; returns (index, document as saved or None)."""
-    sessions = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
 
     async def run(embed, parse=None, status="pending", **options):
         doc_id = uuid.uuid4()
-        async with sessions() as db:
-            db.add(Document(id=doc_id, filename="a.pdf", blob_url="x", status=status))
+        async with session_factory() as db:
+            db.add(Document(id=doc_id, filename="a.pdf", status=status))
             await db.commit()
         index = FakeIndex()
         segments = [ParsedSegment("treść", i, f"s. {i}") for i in range(150)]
-        with (
-            patch.object(indexer, "SessionLocal", sessions),
-            patch.object(indexer, "make_blob_service_client", return_value=AsyncMock()),
-            patch.object(indexer, "make_openai_client", return_value=AsyncMock()),
-            patch.object(indexer, "make_index_client", return_value=AsyncMock()),
-            patch.object(indexer, "make_search_client", return_value=index),
-            patch.object(indexer, "ensure_index", AsyncMock()),
-            patch.object(indexer, "download_file", AsyncMock(return_value=b"")),
-            patch.object(indexer, "parse_document", parse or (lambda *_: segments)),
-            patch.object(indexer, "embed_texts", embed),
-        ):
+        parse = parse or (lambda *_: segments)
+        with indexer_without_azure(session_factory, index, parse, embed):
             await indexer.ingest_document(doc_id, **options)
-        async with sessions() as db:
+        async with session_factory() as db:
             return index, await db.get(Document, doc_id)
 
     return run
@@ -184,21 +173,20 @@ async def test_error_shown_to_the_user_names_no_internals(ingest):
     assert doc.error_message == "Nie udało się przetworzyć pliku."
 
 
-async def test_jobs_nobody_will_pick_up_are_marked_failed(_engine, db_session):
+async def test_jobs_nobody_will_pick_up_are_marked_failed(session_factory, db_session):
     from datetime import UTC, datetime, timedelta
 
     long_ago = datetime.now(UTC) - timedelta(hours=1)
     stuck, fresh = uuid.uuid4(), uuid.uuid4()
     db_session.add_all(
         [
-            Document(id=stuck, filename="a", blob_url="", status="processing", updated_at=long_ago),
-            Document(id=fresh, filename="b", blob_url="", status="pending"),
+            Document(id=stuck, filename="a", status="processing", updated_at=long_ago),
+            Document(id=fresh, filename="b", status="pending"),
         ]
     )
     await db_session.commit()
-    sessions = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
-    with patch.object(indexer, "SessionLocal", sessions):
+    with patch.object(indexer, "SessionLocal", session_factory):
         await indexer.fail_stale_documents()
-    async with sessions() as db:
+    async with session_factory() as db:
         assert (await db.get(Document, stuck)).status == "failed"
         assert (await db.get(Document, fresh)).status == "pending"

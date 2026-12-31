@@ -10,7 +10,7 @@ import structlog
 from azure.core.exceptions import HttpResponseError, ServiceRequestError, ServiceResponseError
 from sqlalchemy import select, update
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db.models import Document
 from app.db.session import SessionLocal
 from app.services.cache import invalidate_search_cache
@@ -95,6 +95,22 @@ async def _remove_chunks(document_id: uuid.UUID, count: int) -> None:
         await client.close()
 
 
+_index_ready = False
+
+
+async def _ensure_index_once(settings: Settings) -> None:
+    """Once per process, not per file. An index deleted later needs a restart."""
+    global _index_ready
+    if _index_ready:
+        return
+    index_client = make_index_client(settings)
+    try:
+        await ensure_index(index_client, settings.azure_search_index_name)
+    finally:
+        await index_client.close()
+    _index_ready = True
+
+
 async def ingest_document(document_id: uuid.UUID, *, retry_transient: bool = False) -> None:
     """With retry_transient a busy Azure service raises, so the caller can run the job again."""
     settings = get_settings()
@@ -127,11 +143,7 @@ async def ingest_document(document_id: uuid.UUID, *, retry_transient: bool = Fal
         if not chunks:
             raise DocumentError("Brak tekstu w dokumencie (skan albo pusty plik?)")
 
-        index_client = make_index_client(settings)
-        try:
-            await ensure_index(index_client, settings.azure_search_index_name)
-        finally:
-            await index_client.close()
+        await _ensure_index_once(settings)
 
         openai_client = make_openai_client(settings)
         search_client = make_search_client(settings)
