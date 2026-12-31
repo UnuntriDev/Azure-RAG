@@ -56,3 +56,7 @@ CLAUDE.md
 # ─── Local scratch / sample data (not part of the app) ───
 /azure_services.csv
 /test_doc.txt
+
+# ─── Browser tests ───
+frontend/e2e/.site/
+frontend/test-results/

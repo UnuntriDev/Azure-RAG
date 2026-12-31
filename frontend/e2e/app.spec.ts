@@ -1,0 +1,131 @@
+import { expect, test } from "@playwright/test";
+
+import type { ChatSSEEvent, ConversationRead, DocumentRead, Source } from "../types/api";
+
+import { json, openSite, type Api } from "./site";
+
+const NOW = "2026-01-15T10:00:00Z";
+const document = (n: number): DocumentRead => ({
+  id: `d${n}`,
+  filename: `plik-${n}.pdf`,
+  status: "indexed",
+  chunk_count: 1,
+  error_message: null,
+  created_at: NOW,
+  updated_at: NOW,
+});
+const conversation: ConversationRead = { id: "c1", title: "Pytanie o umowę", created_at: NOW, updated_at: NOW };
+
+test("a page script that loads late does not break hydration", async ({ context }) => {
+  // Without the Suspense boundary in app/layout.tsx about one load in five failed.
+  test.slow(); // 24 pages at once take longer than the usual limit on two cores
+  const errors: string[] = [];
+  await Promise.all(
+    Array.from({ length: 24 }, async () => {
+      const page = await context.newPage();
+      page.on("pageerror", (e) => errors.push(e.message));
+      await openSite(page, "open");
+      await page.route("**/app/error-*.js", async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        await route.fallback();
+      });
+      await page.goto("/");
+      await expect(page.getByRole("button", { name: "Wgraj plik" })).toBeVisible();
+      await page.close();
+    }),
+  );
+  expect(errors).toEqual([]);
+});
+
+test("a citation opens its source, and an image in an answer is never requested", async ({ page }) => {
+  const source: Source = {
+    document_id: "d1",
+    filename: "umowa.pdf",
+    page: 2,
+    location: "s. 2",
+    chunk_index: 0,
+    score: 1,
+    content: "Termin płatności wynosi 30 dni.",
+  };
+  const events: ChatSSEEvent[] = [
+    { event: "conversation", data: { id: "c1" } },
+    { event: "delta", data: { content: "Masz 30 dni [umowa.pdf, s. 2]. ![x](https://evil.test/?q=30)" } },
+    { event: "sources", data: [source] },
+    { event: "done", data: { latency_ms: 5 } },
+  ];
+  const outside = await openSite(page, "open", {
+    "GET /api/documents": json({ items: [document(1)], next_cursor: null }),
+    "POST /api/chat": (route) =>
+      route.fulfill({
+        contentType: "text/event-stream",
+        body: events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join(""),
+      }),
+  });
+  await page.goto("/");
+  const question = page.getByRole("textbox", { name: "Pytanie o dokumenty" });
+  await expect(question).toHaveAttribute("placeholder", /Zadaj pytanie/);
+  await question.fill("Ile mam dni?");
+  await question.press("Enter");
+
+  await page.getByRole("button", { name: "Źródło 1" }).click();
+  await expect(page.getByText(source.content)).toBeVisible();
+  expect(outside).toEqual([]);
+});
+
+test("deleting asks first, works from the keyboard and gives focus back", async ({ page }) => {
+  let deleted = 0;
+  await openSite(page, "open", {
+    "GET /api/chat": (route) =>
+      json({ items: deleted ? [] : [conversation], next_cursor: null })(route),
+    "DELETE /api/chat/c1": (route) => {
+      deleted++;
+      return route.fulfill({ status: 204 });
+    },
+  });
+  await page.goto("/historia");
+  const bin = page.getByRole("button", { name: /^Usuń rozmowę/ });
+
+  await bin.press("Enter");
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await expect(bin).toBeFocused();
+  expect(deleted).toBe(0);
+
+  await bin.press("Enter");
+  await page.getByRole("button", { name: "Usuń", exact: true }).press("Enter");
+  await expect(page.getByText("Brak zapisanych rozmów")).toBeVisible();
+  expect(deleted).toBe(1);
+});
+
+test("a file over the limit is refused before it is sent", async ({ page }) => {
+  let uploads = 0;
+  await openSite(page, "open", {
+    "POST /api/documents/upload": (route) => {
+      uploads++;
+      return json({ detail: "nie" }, 500)(route);
+    },
+  });
+  await page.goto("/");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "duzy.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.alloc(1024 * 1024 + 1), // the test build allows 1 MB
+  });
+  await expect(page.getByText("Maksymalny rozmiar to 1 MB.")).toBeVisible();
+  expect(uploads).toBe(0);
+});
+
+test("a list longer than one page loads the rest", async ({ page }) => {
+  const api: Api = {
+    "GET /api/documents": (route) =>
+      new URL(route.request().url()).searchParams.get("cursor") === "next"
+        ? json({ items: [document(2)], next_cursor: null })(route)
+        : json({ items: [document(1)], next_cursor: "next" })(route),
+  };
+  await openSite(page, "open", api);
+  await page.goto("/documents");
+  await page.getByRole("button", { name: "Pokaż więcej" }).click();
+  await expect(page.getByText("plik-2.pdf")).toBeVisible();
+  await expect(page.getByText("plik-1.pdf")).toBeVisible();
+});

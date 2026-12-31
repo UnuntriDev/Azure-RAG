@@ -12,7 +12,12 @@ from app.services.cache import SEARCH_TTL, get_cached, search_key, search_versio
 from app.services.ingestion.embedder import embed_texts
 from app.services.storage.search import OP_TIMEOUT
 
-TOP_K = 5
+# Both measured with app/eval: with 5 results from 5 neighbours the answer was missing for 4
+# questions in 32, with these for none.
+TOP_K = 8
+# How many vector matches take part in the fusion. A short list drops fragments that both searches
+# rank fairly well, which is what the fusion is there to find.
+_NEIGHBOURS = 50
 
 
 def _build_filter(user_id: str | None, document_ids: list[str] | None) -> str | None:
@@ -60,7 +65,7 @@ async def hybrid_search(
 
     query_vector = (await embed_texts(openai_client, embedding_deployment, [question]))[0]
     vector_query = VectorizedQuery(
-        vector=query_vector, k_nearest_neighbors=top_k, fields="embedding"
+        vector=query_vector, k_nearest_neighbors=_NEIGHBOURS, fields="embedding"
     )
 
     search_kwargs: dict = dict(

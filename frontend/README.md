@@ -47,4 +47,5 @@ NEXT_PUBLIC_MAX_UPLOAD_MB=50
 npm run lint
 npm test               # citation matching and the answer stream, Node.js 24+
 npm run build          # also type-checks
+npm run test:e2e       # browser tests on the static build; once before: npx playwright install chromium
 ```

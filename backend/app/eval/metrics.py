@@ -1,4 +1,10 @@
-"""LLM-as-judge RAG metrics, each returning float in [0, 1]:
+"""RAG metrics, each returning float in [0, 1].
+
+Checked by string comparison, so they repeat exactly for the same answer:
+hit:               the fragments with the answer were among the retrieved ones
+correct:           the answer has every expected value, or says that the documents do not know
+
+Scored by an LLM judge:
 faithfulness:      fraction of answer claims supported by retrieved context
 answer_relevancy:  cosine similarity of the question to questions generated from the answer
 context_precision: average precision, i.e. whether relevant chunks rank near the top
@@ -6,11 +12,44 @@ context_recall:    fraction of ground-truth claims covered by context
 """
 
 import math
+import re
 
 from openai import AsyncAzureOpenAI
 from pydantic import BaseModel, Field
 
+from app.eval.golden_set import GoldenQuestion
+from app.services.generation.prompts import NOT_FOUND_MESSAGE
 from app.services.ingestion.embedder import embed_texts
+
+
+def _contains(text: str, phrase: str) -> bool:
+    """Ignores case, spaces and line breaks."""
+    return "".join(phrase.split()).casefold() in "".join(text.split()).casefold()
+
+
+def hit(gq: GoldenQuestion, chunks: list[dict]) -> float:
+    return float(
+        all(
+            any(c["filename"] == source and _contains(c["content"], phrase) for c in chunks)
+            for source, phrase in gq.evidence.items()
+        )
+    )
+
+
+def _states(text: str, value: str) -> bool:
+    """`value` matches as a whole: 6 is not in "16", "60" or "6,5", but it is in "6,00"."""
+    text = re.sub(r"(?<=\d)\s(?=\d{3}(?!\d))", "", text)  # 5 602 -> 5602
+    text = " ".join(text.split())
+    whole = rf"(?<![\w.,])(?:{value})(?!\d|[.,:](?!00)\d)"
+    return re.search(whole, text, re.IGNORECASE) is not None
+
+
+def correct(gq: GoldenQuestion, answer: str) -> float:
+    refused = _contains(answer, NOT_FOUND_MESSAGE)
+    if not gq.evidence:
+        return float(refused)
+    answer = re.sub(r"\[[^\]]*\]", "", answer)  # citations hold numbers of their own
+    return float(not refused and all(_states(answer, value) for value in gq.expected))
 
 
 class _Statements(BaseModel):

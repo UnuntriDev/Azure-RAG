@@ -111,6 +111,43 @@ async def _ensure_index_once(settings: Settings) -> None:
     _index_ready = True
 
 
+async def index_chunks(
+    settings: Settings, document_id: str, user_id: str | None, filename: str, chunks: list[Chunk]
+) -> None:
+    """Embed the chunks and put them in the search index under this owner."""
+    await _ensure_index_once(settings)
+
+    openai_client = make_openai_client(settings)
+    search_client = make_search_client(settings)
+    try:
+        for batch in batched(chunks, _BATCH):
+            embeddings = await embed_texts(
+                openai_client,
+                settings.azure_openai_embedding_deployment,
+                [c.content for c in batch],
+            )
+            await upload_chunks(
+                search_client,
+                [
+                    {
+                        "id": chunk_key(document_id, c.chunk_index),
+                        "document_id": document_id,
+                        "user_id": user_id,
+                        "filename": filename,
+                        "page": c.page,
+                        "location": c.location,
+                        "chunk_index": c.chunk_index,
+                        "content": c.content,
+                        "embedding": emb,
+                    }
+                    for c, emb in zip(batch, embeddings, strict=True)
+                ],
+            )
+    finally:
+        await openai_client.close()
+        await search_client.close()
+
+
 async def ingest_document(document_id: uuid.UUID, *, retry_transient: bool = False) -> None:
     """With retry_transient a busy Azure service raises, so the caller can run the job again."""
     settings = get_settings()
@@ -143,37 +180,7 @@ async def ingest_document(document_id: uuid.UUID, *, retry_transient: bool = Fal
         if not chunks:
             raise DocumentError("Brak tekstu w dokumencie (skan albo pusty plik?)")
 
-        await _ensure_index_once(settings)
-
-        openai_client = make_openai_client(settings)
-        search_client = make_search_client(settings)
-        try:
-            for batch in batched(chunks, _BATCH):
-                embeddings = await embed_texts(
-                    openai_client,
-                    settings.azure_openai_embedding_deployment,
-                    [c.content for c in batch],
-                )
-                await upload_chunks(
-                    search_client,
-                    [
-                        {
-                            "id": chunk_key(str(document_id), c.chunk_index),
-                            "document_id": str(document_id),
-                            "user_id": user_id,
-                            "filename": filename,
-                            "page": c.page,
-                            "location": c.location,
-                            "chunk_index": c.chunk_index,
-                            "content": c.content,
-                            "embedding": emb,
-                        }
-                        for c, emb in zip(batch, embeddings, strict=True)
-                    ],
-                )
-        finally:
-            await openai_client.close()
-            await search_client.close()
+        await index_chunks(settings, str(document_id), user_id, filename, chunks)
 
         if not await set_status(
             document_id, "indexed", chunk_count=len(chunks), error_message=None
