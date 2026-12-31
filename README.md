@@ -68,9 +68,9 @@ flowchart TB
 
 | Part | Why it is there | Without it |
 |---|---|---|
-| Worker | Reading a file can take minutes of CPU and hundreds of MB. In the API that would slow every answer being streamed (see [Load](#load)). | Works: files are processed inside the API |
+| Worker | Reading a file can take minutes of CPU and hundreds of MB. In the API that would slow every answer being streamed (see [Load](#load)). It also retries after Azure failures and deletes old logs. | Leave `REDIS_URL` empty too, and files are processed inside the API, without retries and log clean-up. With Redis set, uploads wait for a worker |
 | Redis | The queue survives a restart, and replicas share rate limits, the search cache and the list of signed-out sessions. | Works with one replica (leave `REDIS_URL` empty) |
-| Agent and classic mode | The agent can search several times, compare and calculate. Classic mode is one search and one answer: cheaper, faster and measured in [Answer quality](#answer-quality). | Classic mode alone answers most questions |
+| Agent and classic mode | The agent can search several times, compare and calculate. Classic mode is one search and one answer: fewer model calls, and measured in [Answer quality](#answer-quality). | Classic mode alone answers most questions |
 | Private network for Postgres | The database holds conversations and fragments of private files. | A public address behind a firewall rule |
 | Terraform | The hosting can be reviewed, tested and removed as one piece. | Manual steps in the portal |
 
@@ -315,17 +315,24 @@ Result of one run on 31 December 2026, classic mode, `gpt-4o-mini`, no semantic 
 
 | Metric | Score | How it is scored |
 |---|---|---|
-| Fragment with the answer was found | 32 of 32 | exact |
-| Answer has every expected value | 32 of 32 | exact |
-| Admits that the documents do not say | 8 of 8 | exact |
-| Faithfulness | 0.99 | LLM judge |
+| Fragments with the whole answer were found | 32 of 32 | fixed phrases |
+| Answer has every expected value | 32 of 32 | fixed patterns |
+| Admits that the documents do not say | 8 of 8 | fixed phrase |
+| Faithfulness | 0.98 | LLM judge |
 | Context recall | 0.97 | LLM judge |
-| Context precision | 0.82 | LLM judge |
-| Answer relevancy | 0.78 | LLM judge |
+| Context precision | 0.81 | LLM judge |
+| Answer relevancy | 0.79 | LLM judge |
 
-Read it with care: the search settings were chosen on these same questions (with the earlier ones
-the fragment was found for 29 of 32), the set is small and clean, and it covers neither the agent
-nor scanned or messy files.
+Read it with care:
+
+- The six files make only 50 fragments. Vector search looks at all of them and the model gets 8, so
+  this says little about a library of thousands of fragments.
+- The search settings were chosen on these same questions. The earlier ones (5 results, 5 vector
+  neighbours) found the answer for 28 of 32.
+- The patterns check values, not whole sentences. An answer with the right values and a wrong claim
+  next to them, or with "not" before them, still counts. A right answer in other words ("5 years"
+  for 60 months) does not. So read every answer that scores 0 before you blame a prompt.
+- It covers neither the agent nor scanned or messy files.
 
 ```bash
 cd backend
@@ -333,25 +340,27 @@ uv run python -m app.eval.runner                  # about 230 chat calls
 uv run python -m app.eval.runner --compare v1 v2  # two prompt versions
 ```
 
-The run creates a search index named `<your index>-eval` and deletes it at the end.
+Every run creates a search index of its own, `<your index>-eval-<8 characters>`, and deletes it at
+the end. A run that is killed leaves it behind.
 
 ## Load
 
 `backend/loadtest` measures one backend replica with the 0.5 CPU and 1 GiB it gets in `infra/`.
 Postgres, Redis, sign-in and streaming are real; the model and the search are stand-ins with a fixed
 delay, so the numbers show what the app adds. The fastest possible answer takes 2.45 s. Ranges come
-from four to five runs on one laptop (80 people: two):
+from six runs on one laptop; earlier runs took up to twice as long:
 
-| People chatting at once | Failed answers | Answer, median | Document list, p95 |
-|---|---|---|---|
-| 1 | 0 | 2.5 s | 0.1 s |
-| 20 | 0 | 2.8 - 5.6 s | 0.2 - 0.8 s |
-| 40 | 0 | 3.8 - 10.4 s | 0.4 - 1.5 s |
-| 80 | 0 | 7.3 - 9.6 s | 2.9 - 3.2 s |
+| People chatting at once | Failed answers | Answer, median | Failed lists | List of 50 documents, p95 |
+|---|---|---|---|---|
+| 1 | 0 | 2.5 s | 0 | under 0.1 s |
+| 20 | 0 | 2.5 - 3.3 s | 0 | 0.2 - 0.6 s |
+| 40 | 0 | 3.6 - 6.9 s | 0 | 0.4 - 0.9 s |
+| 80 | 0 | 6.3 - 9.7 s | 0 | 1.4 - 6.7 s |
 
-The limit is the CPU: about 50 ms per 100-token answer, spread over the OpenAI SDK, the streaming
-and the database, with no single hot spot. That is why Terraform adds a replica at 20 requests at
-once, up to three. Azure's own limits (tokens per minute) are not part of this test.
+The limit is the CPU: roughly 50 - 70 ms per 100-token answer, spread over the OpenAI SDK, the
+streaming and the database, with no single hot spot. Terraform adds a replica at 20 requests at
+once, up to three. That number was set before this test. The test puts the slowdown between 20 and
+40 people. Azure's own limits (tokens per minute) are not part of it.
 
 ```bash
 docker compose -f backend/loadtest/compose.yml run --build --rm people
