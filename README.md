@@ -64,6 +64,20 @@ flowchart TB
     classDef data   fill:#326690,stroke:#1f4060,color:#ffffff
 ```
 
+### Why these parts
+
+| Part | Why it is there | Without it |
+|---|---|---|
+| Worker | Reading a file can take minutes of CPU and hundreds of MB. In the API that would slow every answer being streamed (see [Load](#load)). | Works: files are processed inside the API |
+| Redis | The queue survives a restart, and replicas share rate limits, the search cache and the list of signed-out sessions. | Works with one replica (leave `REDIS_URL` empty) |
+| Agent and classic mode | The agent can search several times, compare and calculate. Classic mode is one search and one answer: cheaper, faster and measured in [Answer quality](#answer-quality). | Classic mode alone answers most questions |
+| Private network for Postgres | The database holds conversations and fragments of private files. | A public address behind a firewall rule |
+| Terraform | The hosting can be reviewed, tested and removed as one piece. | Manual steps in the portal |
+
+For a handful of users one replica without Redis and without a worker is enough, and cheaper.
+
+### How it works
+
 - **Postgres** stores documents' metadata, conversations, query logs and traces. Saved answers keep
   the fragments they were based on. The full text and its vectors live in Azure AI Search.
 - Ingestion runs on a **Redis queue** consumed by a worker process (`python -m app.worker`);
@@ -278,6 +292,8 @@ These commands need [uv](https://docs.astral.sh/uv/) and Node.js 24 or newer.
 - Backend (`backend/`): `uv run ruff check .` + `uv run ruff format .`
 - Tests (`backend/`): `uv run pytest`
 - Frontend (`frontend/`): `npm run lint` + `npm test` (citation matching, answer stream)
+- Browser tests (`frontend/`): `npm run test:e2e`, after `npx playwright install chromium` (the static
+  build with a fake API: sign-in, chat, deleting, upload limit, hydration)
 - Infrastructure (`infra/`): `terraform validate` + `terraform test`
 
 **Pre-commit hooks** run the linters and formatters, but not the tests, on `git commit`. ESLint needs
@@ -290,17 +306,57 @@ uv run --directory backend pre-commit run --all-files   # run on the whole repo
 
 ## Answer quality
 
-`backend/app/eval` scores answers with an LLM judge on four RAG metrics: faithfulness, answer
-relevancy, context precision and context recall. It can also compare two prompt versions:
+`backend/app/eval` asks 40 questions about six fictional documents (`corpus/`: two Word contracts
+with the same sections and different values, work rules, a price list, 120 orders, a PDF manual).
+The company is invented, so the model cannot know the answers. 32 questions have an answer in the
+files; 8 sound as if they had one, and the app has to say that it does not know.
+
+Result of one run on 31 December 2026, classic mode, `gpt-4o-mini`, no semantic ranker:
+
+| Metric | Score | How it is scored |
+|---|---|---|
+| Fragment with the answer was found | 32 of 32 | exact |
+| Answer has every expected value | 32 of 32 | exact |
+| Admits that the documents do not say | 8 of 8 | exact |
+| Faithfulness | 0.99 | LLM judge |
+| Context recall | 0.97 | LLM judge |
+| Context precision | 0.82 | LLM judge |
+| Answer relevancy | 0.78 | LLM judge |
+
+Read it with care: the search settings were chosen on these same questions (with the earlier ones
+the fragment was found for 29 of 32), the set is small and clean, and it covers neither the agent
+nor scanned or messy files.
 
 ```bash
 cd backend
-uv run python -m app.eval.runner --compare v1 v2
+uv run python -m app.eval.runner                  # about 230 chat calls
+uv run python -m app.eval.runner --compare v1 v2  # two prompt versions
 ```
 
-Treat it as a smoke test. The set has four questions about one demo PDF, which is not in the
-repository, and it scores the classic RAG path rather than the agent. Repeated runs of one prompt can
-differ as much as two prompts do.
+The run creates a search index named `<your index>-eval` and deletes it at the end.
+
+## Load
+
+`backend/loadtest` measures one backend replica with the 0.5 CPU and 1 GiB it gets in `infra/`.
+Postgres, Redis, sign-in and streaming are real; the model and the search are stand-ins with a fixed
+delay, so the numbers show what the app adds. The fastest possible answer takes 2.45 s. Ranges come
+from four to five runs on one laptop (80 people: two):
+
+| People chatting at once | Failed answers | Answer, median | Document list, p95 |
+|---|---|---|---|
+| 1 | 0 | 2.5 s | 0.1 s |
+| 20 | 0 | 2.8 - 5.6 s | 0.2 - 0.8 s |
+| 40 | 0 | 3.8 - 10.4 s | 0.4 - 1.5 s |
+| 80 | 0 | 7.3 - 9.6 s | 2.9 - 3.2 s |
+
+The limit is the CPU: about 50 ms per 100-token answer, spread over the OpenAI SDK, the streaming
+and the database, with no single hot spot. That is why Terraform adds a replica at 20 requests at
+once, up to three. Azure's own limits (tokens per minute) are not part of this test.
+
+```bash
+docker compose -f backend/loadtest/compose.yml run --build --rm people
+docker compose -f backend/loadtest/compose.yml down -v
+```
 
 ## Status
 
@@ -328,8 +384,8 @@ Not done yet:
   server's certificate is not verified.
 - The API reference at `/docs` is public, also with sign-in on.
 - Document analysis reads the first 30 fragments, so it covers only the start of a long file.
-- The frontend has automated tests for citation matching and for reading the answer stream
-  (cut-off connections, Stop), not for its pages.
+- Nobody has signed in with a real Google account in an automated test: the token check runs
+  Google's own code with a test key, and the browser tests replace Google's button.
 - Migrations run when a new backend revision starts, while the old one still serves. `0008` drops
   columns the previous version still reads: when upgrading a live database, stop the old backend
   and worker first, or they fail (documents, saving answers) until the rollout ends and the old
