@@ -11,6 +11,7 @@ export interface ChatMessage {
   latencyMs?: number | null;
   streaming?: boolean;
   toolActivity?: string | null; // friendly label of the tool the agent is currently running
+  failure?: { reason: string; request: ChatRequest }; // the answer is missing or incomplete
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -21,7 +22,6 @@ const TOOL_LABELS: Record<string, string> = {
 
 interface Options {
   onConversationId: (id: string) => void;
-  onError: (message: string) => void;
 }
 
 /**
@@ -30,15 +30,20 @@ interface Options {
  * Stream events update their own message by id, and replacing the messages aborts the stream,
  * so a late event can never land in another conversation.
  */
-export function useChatStream({ onConversationId, onError }: Options) {
+export function useChatStream({ onConversationId }: Options) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const activeRef = useRef<AbortController | null>(null);
 
   const stop = useCallback(() => {
-    activeRef.current?.abort();
+    if (!activeRef.current) return;
+    activeRef.current.abort();
     activeRef.current = null;
     setIsStreaming(false);
+    // The server keeps the part generated so far, so it stays on screen as the answer.
+    setMessages((prev) =>
+      prev.map((m) => (m.streaming ? { ...m, streaming: false, toolActivity: null } : m)),
+    );
   }, []);
 
   useEffect(() => () => activeRef.current?.abort(), []);
@@ -80,8 +85,8 @@ export function useChatStream({ onConversationId, onError }: Options) {
       );
     } catch (e) {
       if (controller.signal.aborted) return;
-      onError(e instanceof ApiError ? e.message : "Nie udało się połączyć z serwerem.");
-      patch((m) => ({ content: m.content || "Nie udało się uzyskać odpowiedzi." }));
+      const reason = e instanceof ApiError ? e.message : "Utracono połączenie z serwerem.";
+      patch(() => ({ failure: { reason, request: body } }));
     } finally {
       if (activeRef.current === controller) {
         activeRef.current = null;
@@ -91,5 +96,5 @@ export function useChatStream({ onConversationId, onError }: Options) {
     }
   }
 
-  return { messages, isStreaming, send, replaceMessages };
+  return { messages, isStreaming, send, stop, replaceMessages };
 }

@@ -2,9 +2,13 @@
 
 Index schema:
   id (key) | document_id (filterable) | user_id (filterable, owner) | filename (filterable)
-  | page int32 (filterable) | chunk_index int32 | content (searchable, BM25)
+  | page int32 (filterable) | location (citation label) | chunk_index int32
+  | content (searchable, BM25, Polish analyzer)
   | embedding 1536-dim hnsw/cosine
 """
+
+import asyncio
+from itertools import batched
 
 from azure.core.exceptions import ResourceNotFoundError
 from azure.search.documents.aio import SearchClient
@@ -27,7 +31,13 @@ from app.config import Settings
 EMBEDDING_DIM = 1536
 _VECTOR_PROFILE = "default"
 _HNSW_CONFIG = "default-hnsw"
-_OP_TIMEOUT = 30  # seconds
+OP_TIMEOUT = 30  # seconds
+_MAX_BATCH = 1000  # service limit, both for one page of results and for one delete request
+_MAX_DELETE_ROUNDS = 30
+
+
+def chunk_key(document_id: str, chunk_index: int) -> str:
+    return f"{document_id}_{chunk_index}"
 
 
 def _search_credential(settings: Settings):
@@ -66,7 +76,9 @@ def build_index(name: str) -> SearchIndex:
         SimpleField(name="page", type=SearchFieldDataType.Int32, filterable=True),
         SimpleField(name="location", type=SearchFieldDataType.String),
         SimpleField(name="chunk_index", type=SearchFieldDataType.Int32),
-        SearchableField(name="content", type=SearchFieldDataType.String),
+        SearchableField(
+            name="content", type=SearchFieldDataType.String, analyzer_name="pl.microsoft"
+        ),
         SearchField(
             name="embedding",
             type=SearchFieldDataType.Collection(SearchFieldDataType.Single),
@@ -95,7 +107,8 @@ async def ensure_index(index_client: SearchIndexClient, name: str) -> None:
     """Create the index, or add user_id to one created before search was scoped per user.
 
     Chunks already in such an index keep user_id = null, so with auth on nobody finds them
-    until the document is uploaded again.
+    until the document is uploaded again. An existing index also keeps its analyzer: the service
+    refuses to change it, so the Polish one needs a new index and new uploads.
     """
     try:
         index = await index_client.get_index(name)
@@ -110,45 +123,60 @@ async def ensure_index(index_client: SearchIndexClient, name: str) -> None:
 async def upload_chunks(search_client: SearchClient, documents: list[dict]) -> None:
     if not documents:
         return
-    results = await search_client.upload_documents(documents=documents, timeout=_OP_TIMEOUT)
+    results = await search_client.upload_documents(documents=documents, timeout=OP_TIMEOUT)
     failed = [r.key for r in results if not r.succeeded]
     if failed:
         raise RuntimeError(f"AI Search rejected {len(failed)} chunk(s): {failed[:5]}")
 
 
 async def fetch_document_chunks(
-    search_client: SearchClient, document_id: str, limit: int = 50
+    search_client: SearchClient, document_id: str, count: int
 ) -> list[dict]:
-    """Return a single document's chunks ordered by chunk_index (for whole-doc analysis)."""
-    results = await search_client.search(
-        search_text="*",
-        filter=f"document_id eq '{document_id}'",
-        select=["chunk_index", "content", "location"],
-        top=limit,
-        timeout=_OP_TIMEOUT,
-    )
-    chunks = [doc async for doc in results]
-    chunks.sort(key=lambda c: c["chunk_index"])
-    return chunks
+    """The document's first `count` chunks in order. Read by key, because a search is unordered."""
+    try:
+        return await asyncio.gather(
+            *(
+                search_client.get_document(
+                    key=chunk_key(document_id, i),
+                    selected_fields=["chunk_index", "content", "location"],
+                    timeout=OP_TIMEOUT,
+                )
+                for i in range(count)
+            )
+        )
+    except ResourceNotFoundError:  # the index was replaced after this document was indexed
+        return []
+
+
+async def _delete_by_key(search_client: SearchClient, keys: list[str]) -> None:
+    for batch in batched(keys, _MAX_BATCH):
+        results = await search_client.delete_documents(
+            documents=[{"id": key} for key in batch], timeout=OP_TIMEOUT
+        )
+        failed = [r.key for r in results if not r.succeeded]
+        if failed:
+            raise RuntimeError(f"AI Search kept {len(failed)} chunk(s): {failed[:5]}")
 
 
 async def delete_document_chunks(
     search_client: SearchClient, document_id: str, chunk_count: int | None = None
-) -> int:
+) -> None:
     """Delete a document's chunks, by key when chunk_count is known (search lags after ingest)."""
-    if chunk_count and chunk_count > 0:
-        ids = [{"id": f"{document_id}_{i}"} for i in range(chunk_count)]
-    else:
-        # Fallback when chunk_count is unknown (e.g. a failed/partial ingest).
+    if chunk_count:
+        await _delete_by_key(search_client, [chunk_key(document_id, i) for i in range(chunk_count)])
+        return
+    # chunk_count is unknown after an interrupted ingest.
+    for _ in range(_MAX_DELETE_ROUNDS):
         results = await search_client.search(
             search_text="*",
             filter=f"document_id eq '{document_id}'",
             select=["id"],
-            top=1000,
-            timeout=_OP_TIMEOUT,
+            top=_MAX_BATCH,
+            timeout=OP_TIMEOUT,
         )
-        ids = [{"id": doc["id"]} async for doc in results]
-
-    if ids:
-        await search_client.delete_documents(documents=ids, timeout=_OP_TIMEOUT)
-    return len(ids)
+        keys = [doc["id"] async for doc in results]
+        if not keys:
+            return
+        await _delete_by_key(search_client, keys)
+        await asyncio.sleep(1)  # deleted chunks stay searchable for a moment
+    raise RuntimeError(f"Chunks of {document_id} are still in the index")

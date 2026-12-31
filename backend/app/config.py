@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     # ── Session cookie ──
     cookie_secure: bool = False
     cookie_domain: str = ""
-    # "lax" works when frontend+backend share a site (dev, or nginx reverse-proxy).
+    # "lax" works when frontend+backend share a site (dev, or your own reverse proxy).
     # For cross-site prod (frontend and API on different domains) set "none" + cookie_secure=true,
     # otherwise the browser won't send the cookie on credentialed fetch.
     cookie_samesite: str = "lax"
@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     # (Azure Flexible Server enforces TLS).
     db_ssl_require: bool = False
     max_upload_mb: int = 50
+    # The worker deletes query logs and traces older than this. 0 keeps them forever.
+    log_retention_days: int = 90
     https_redirect: bool = False
 
     @property

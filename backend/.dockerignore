@@ -3,10 +3,12 @@
 .git/
 .gitignore
 .venv/
-__pycache__/
-*.pyc
-*.pyo
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+*.log
 tests/
+app/eval/reports/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

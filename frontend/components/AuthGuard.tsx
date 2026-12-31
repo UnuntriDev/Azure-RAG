@@ -1,7 +1,9 @@
 "use client";
 
 import { GoogleLogin } from "@react-oauth/google";
+import { Loader2 } from "lucide-react";
 import Image from "next/image";
+import { toast } from "sonner";
 
 import { useAuthContext } from "@/app/providers";
 import { AUTH_ENABLED } from "@/lib/auth";
@@ -20,17 +22,28 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
 
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user, login } = useAuthContext();
+  const { user, loading, sessionExpired, login } = useAuthContext();
 
   if (user) return <>{children}</>;
+  // Not the sign-in screen: on every reload it would flash at people who are signed in.
+  if (loading) {
+    return (
+      <div role="status" className="flex min-h-screen items-center justify-center">
+        <Loader2 className="size-6 animate-spin text-muted-foreground" />
+        <span className="sr-only">Sprawdzam sesję…</span>
+      </div>
+    );
+  }
+
+  const loginFailed = () => toast.error("Nie udało się zalogować. Spróbuj ponownie.");
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-8 px-4">
       <Image
         src="/logo_azure.png"
         alt="Azure RAG Assistant"
-        width={320}
-        height={218}
+        width={288}
+        height={192}
         className="h-24 w-auto object-contain"
         priority
       />
@@ -42,13 +55,18 @@ function AuthGate({ children }: { children: React.ReactNode }) {
         <p className="mt-2 text-sm text-muted-foreground">
           Zaloguj się kontem Google, aby kontynuować.
         </p>
+        {sessionExpired && (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            Sesja wygasła. Zaloguj się ponownie.
+          </p>
+        )}
       </div>
 
       <GoogleLogin
         onSuccess={(response) => {
-          if (response.credential) void login(response.credential);
+          if (response.credential) login(response.credential).catch(loginFailed);
         }}
-        onError={() => {}}
+        onError={loginFailed}
         theme="filled_black"
         shape="pill"
         text="signin_with"

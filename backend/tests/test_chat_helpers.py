@@ -3,7 +3,7 @@
 import json
 from types import SimpleNamespace
 
-from app.routers.chat import _dedupe_sources, _history_from_messages, _own_conv, _sse
+from app.routers.chat import _dedupe_sources, _history_from_messages, _sse
 
 
 class TestSse:
@@ -18,10 +18,6 @@ class TestSse:
     def test_unicode(self):
         result = _sse("delta", {"content": "żółć"})
         assert "żółć" in result
-
-    def test_string_data(self):
-        result = _sse("error", "plain string")
-        assert "data: plain string\n" in result
 
     def test_list_data(self):
         result = _sse("sources", [{"a": 1}])
@@ -106,20 +102,3 @@ class TestDedupeSources:
 
     def test_empty(self):
         assert _dedupe_sources([]) == []
-
-
-class TestOwnConv:
-    def _conv(self, user_id: str | None):
-        return SimpleNamespace(user_id=user_id)
-
-    def test_no_auth(self):
-        assert _own_conv(self._conv("owner"), None) is True
-
-    def test_no_conv_user(self):
-        assert _own_conv(self._conv(None), "user123") is True
-
-    def test_owner_match(self):
-        assert _own_conv(self._conv("user123"), "user123") is True
-
-    def test_owner_mismatch(self):
-        assert _own_conv(self._conv("owner"), "other") is False

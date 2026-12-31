@@ -1,15 +1,14 @@
 name: Deploy frontend
 
 # Required: Secret: AZURE_STATIC_WEB_APPS_API_TOKEN  (az staticwebapp secrets list ...)
-#           Variable: BACKEND_URL  (https://<backend-app>.<region>.azurecontainerapps.io)
+#           Variables: BACKEND_URL  (https://<backend-app>.<region>.azurecontainerapps.io),
+#                      GOOGLE_CLIENT_ID  (same value as the backend's; shows the sign-in screen)
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    paths:
-      - "frontend/**"
-      - ".github/workflows/frontend.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,17 +16,26 @@ permissions:
 jobs:
   build_and_deploy:
     # Skipped until the Azure resources exist and the repository variables are set.
-    if: vars.BACKEND_URL != ''
+    # The event check keeps out pull requests from a fork's own `main` branch.
+    if: >-
+      vars.BACKEND_URL != '' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event != 'pull_request'
+    concurrency:
+      group: deploy-frontend
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }} # the commit CI tested
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -36,6 +44,7 @@ jobs:
       - name: Build static export
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.BACKEND_URL }}
+          NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
         run: npm run build # emits frontend/out (output: "export")
 
       - name: Deploy to Static Web Apps

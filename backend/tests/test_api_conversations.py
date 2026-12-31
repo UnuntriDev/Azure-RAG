@@ -2,7 +2,6 @@
 
 import uuid
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +26,6 @@ async def _insert_conv(
     return conv
 
 
-@pytest.mark.asyncio
 async def test_list_conversations_empty(client: AsyncClient):
     resp = await client.get("/api/chat")
     assert resp.status_code == 200
@@ -36,7 +34,6 @@ async def test_list_conversations_empty(client: AsyncClient):
     assert body["next_cursor"] is None
 
 
-@pytest.mark.asyncio
 async def test_list_conversations(client: AsyncClient, db_session: AsyncSession):
     await _insert_conv(db_session, title="First")
     await _insert_conv(db_session, title="Second")
@@ -45,7 +42,6 @@ async def test_list_conversations(client: AsyncClient, db_session: AsyncSession)
     assert len(resp.json()["items"]) == 2
 
 
-@pytest.mark.asyncio
 async def test_get_conversation(client: AsyncClient, db_session: AsyncSession):
     conv = await _insert_conv(db_session, with_messages=4)
     resp = await client.get(f"/api/chat/{conv.id}")
@@ -55,13 +51,11 @@ async def test_get_conversation(client: AsyncClient, db_session: AsyncSession):
     assert len(data["messages"]) == 4
 
 
-@pytest.mark.asyncio
 async def test_get_conversation_not_found(client: AsyncClient):
     resp = await client.get(f"/api/chat/{uuid.uuid4()}")
     assert resp.status_code == 404
 
 
-@pytest.mark.asyncio
 async def test_delete_conversation(client: AsyncClient, db_session: AsyncSession):
     conv = await _insert_conv(db_session, with_messages=2)
     resp = await client.delete(f"/api/chat/{conv.id}")
@@ -71,7 +65,6 @@ async def test_delete_conversation(client: AsyncClient, db_session: AsyncSession
     assert resp2.status_code == 404
 
 
-@pytest.mark.asyncio
 async def test_delete_conversation_not_found(client: AsyncClient):
     resp = await client.delete(f"/api/chat/{uuid.uuid4()}")
     assert resp.status_code == 404

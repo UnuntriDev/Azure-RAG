@@ -25,7 +25,7 @@ export interface Source {
   document_id: string;
   filename: string;
   page: number;
-  location: string; // citation label: PDF "s. 5" / Excel "arkusz X, w. 10–60" / Word "sekcja: …"
+  location: string; // citation label: PDF "s. 5" / Excel "arkusz X, w. 2–51" / Word "sekcja: …"
   chunk_index: number;
   score: number;
   content: string;

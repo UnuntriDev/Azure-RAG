@@ -6,7 +6,6 @@ from langchain_openai import AzureChatOpenAI
 from langgraph.prebuilt import create_react_agent
 
 from app.config import Settings
-from app.services.agent.prompts import AGENT_SYSTEM_PROMPT
 
 
 def make_chat_model(settings: Settings) -> AzureChatOpenAI:
@@ -32,6 +31,17 @@ def make_chat_model(settings: Settings) -> AzureChatOpenAI:
     return AzureChatOpenAI(**kwargs)
 
 
-def build_agent(model: BaseChatModel, tools: list[BaseTool], prompt: str | None = None):
+_chat_model: AzureChatOpenAI | None = None
+
+
+def chat_model(settings: Settings) -> AzureChatOpenAI:
+    """Built once: each new model blocks for about 30 ms and opens its own connection pool."""
+    global _chat_model
+    if _chat_model is None:
+        _chat_model = make_chat_model(settings)
+    return _chat_model
+
+
+def build_agent(model: BaseChatModel, tools: list[BaseTool], prompt: str):
     """ReAct agent with our system prompt. Returns a compiled LangGraph runnable."""
-    return create_react_agent(model, tools, prompt=prompt or AGENT_SYSTEM_PROMPT)
+    return create_react_agent(model, tools, prompt=prompt)

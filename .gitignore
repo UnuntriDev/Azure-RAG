@@ -31,12 +31,14 @@ uploads/
 # ─── Eval reports (generated artifacts) ───
 backend/app/eval/reports/
 
-# ─── Local tooling (downloaded binaries, e.g. bicep CLI) ───
+# ─── Local tooling (downloaded binaries) ───
 .tools/
 
-# ─── IaC build output ───
-infra/**/*.json
-!infra/**/*.bicepparam
+# ─── Terraform (state and tfvars can hold secrets) ───
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
 
 # ─── OS / editor ───
 .DS_Store

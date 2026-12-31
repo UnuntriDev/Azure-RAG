@@ -1,7 +1,10 @@
 """Tests for token-based chunker."""
 
+import pytest
+
+from app.services.ingestion import chunker
 from app.services.ingestion.chunker import chunk_segments
-from app.services.ingestion.parsers import ParsedSegment
+from app.services.ingestion.parsers import DocumentError, ParsedSegment
 
 
 class TestChunkSegments:
@@ -63,3 +66,10 @@ class TestChunkSegments:
         text = "Znacznik <|endoftext|> w treści."
         chunks = chunk_segments([ParsedSegment(text=text, page=1, location="s. 1")])
         assert [c.content for c in chunks] == [text]
+
+    def test_too_many_chunks_are_refused(self, monkeypatch):
+        monkeypatch.setattr(chunker, "MAX_CHUNKS", 2)
+        segments = [ParsedSegment(text="a", page=i, location="") for i in range(3)]
+        assert len(chunk_segments(segments[:2])) == 2
+        with pytest.raises(DocumentError):
+            chunk_segments(segments)

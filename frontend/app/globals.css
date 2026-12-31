@@ -1,6 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -9,13 +7,10 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -24,9 +19,7 @@
   --color-primary: var(--primary);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
-  --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
@@ -40,7 +33,6 @@
   --background: oklch(0.16 0.02 255); /* dark navy, shown until background.webp loads */
   --foreground: oklch(0.98 0 0); /* near-white text */
   --card: oklch(0.21 0.025 255 / 0.6); /* translucent dark glass */
-  --card-foreground: oklch(0.98 0 0);
   --popover: oklch(0.18 0.025 255); /* opaque, so toasts and dropdowns stay readable */
   --popover-foreground: oklch(0.98 0 0);
   /* Azure blue, brightened for a dark background */
@@ -50,8 +42,6 @@
   --secondary-foreground: oklch(0.98 0 0);
   --muted: oklch(1 0 0 / 0.06);
   --muted-foreground: oklch(0.78 0.02 255); /* light gray ≈ gray-300/400 for sub-text */
-  --accent: oklch(1 0 0 / 0.08);
-  --accent-foreground: oklch(0.98 0 0);
   --destructive: oklch(0.62 0.22 25);
   --border: oklch(1 0 0 / 0.12); /* subtle light hairline to lift cards off the photo */
   --input: oklch(1 0 0 / 0.15);

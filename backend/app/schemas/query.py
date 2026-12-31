@@ -1,11 +1,17 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+# Postgres cannot store NUL, so a question with one could never be saved.
+Question = Annotated[
+    str, AfterValidator(lambda s: s.replace("\x00", "")), Field(min_length=1, max_length=2000)
+]
 
 
 class QueryRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
+    question: Question
 
 
 class Source(BaseModel):
@@ -14,7 +20,7 @@ class Source(BaseModel):
     document_id: uuid.UUID
     filename: str
     page: int
-    location: str  # citation label (PDF "s. 5" / Excel "arkusz X, w. 10–60" / Word "sekcja: …")
+    location: str  # citation label (PDF "s. 5" / Excel "arkusz X, w. 2–51" / Word "sekcja: …")
     chunk_index: int
     score: float
     content: str

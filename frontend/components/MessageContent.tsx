@@ -1,69 +1,35 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
+import { citedIndex, linkCitations } from "@/lib/citations";
 import type { Source } from "@/types/api";
-import type { ComponentPropsWithoutRef } from "react";
+import { memo, type ComponentPropsWithoutRef } from "react";
 
-// Matches [1], [2, 3], [plik.pdf, s. 1], [doc.xlsx, chunk 3] etc.
-const CITATION_RE = /\s*\[(?:\d+(?:,\s*\d+)*|[^\]]*\.[a-zA-Z]{2,5}[^\]]*)\]/g;
-
-function findSourceIndex(inner: string, sources: Source[]): number {
-  // Filename + location match
-  for (let i = 0; i < sources.length; i++) {
-    if (inner.includes(sources[i].filename) && inner.includes(sources[i].location)) {
-      return i;
-    }
-  }
-  // Filename-only match
-  for (let i = 0; i < sources.length; i++) {
-    if (inner.includes(sources[i].filename)) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-function processCitations(text: string, sources: Source[]): string {
-  return text.replace(CITATION_RE, (match) => {
-    const trimmed = match.trimStart();
-    const space = match.length > trimmed.length ? " " : "";
-    const inner = trimmed.slice(1, -1);
-
-    // Numeric: [1], [2, 3]
-    if (/^\d+(?:,\s*\d+)*$/.test(inner)) {
-      return (
-        space +
-        inner
-          .split(",")
-          .map((n) => {
-            const idx = parseInt(n.trim()) - 1;
-            return idx >= 0 && idx < sources.length
-              ? `[${idx + 1}](#cite:${idx})`
-              : `[${idx + 1}]`;
-          })
-          .join(" ")
-      );
-    }
-
-    // File-based: [report.pdf, s. 3] → render as [1]
-    const idx = findSourceIndex(inner, sources);
-    if (idx >= 0) return `${space}[${idx + 1}](#cite:${idx})`;
-    return match;
-  });
-}
+// The highlighter is most of a megabyte and few answers contain code, so it loads on first use.
+const CodeBlock = dynamic(() => import("@/components/CodeBlock"), {
+  ssr: false,
+  loading: () => <pre className="my-3 overflow-x-auto rounded-lg bg-white/5 p-3 text-xs" />,
+});
 
 interface Props {
   content: string;
   sources?: Source[] | null;
   streaming?: boolean;
-  onCiteClick?: (sourceIndex: number) => void;
+  messageId: string;
+  /** Has to keep its identity between renders, or every message is parsed again on each token. */
+  onCiteClick?: (messageId: string, sourceIndex: number) => void;
 }
 
-export function MessageContent({ content, sources, streaming, onCiteClick }: Props) {
-  const processed = sources?.length ? processCitations(content, sources) : content;
+export const MessageContent = memo(function MessageContent({
+  content,
+  sources,
+  streaming,
+  messageId,
+  onCiteClick,
+}: Props) {
+  const processed = sources?.length ? linkCitations(content, sources) : content;
 
   return (
     <div className="leading-relaxed text-foreground">
@@ -71,39 +37,34 @@ export function MessageContent({ content, sources, streaming, onCiteClick }: Pro
         remarkPlugins={[remarkGfm]}
         components={{
           a({ href, children, ...rest }: ComponentPropsWithoutRef<"a">) {
-            if (typeof href === "string" && href.startsWith("#cite:")) {
-              const idx = parseInt(href.slice(6));
+            const idx = citedIndex(href, children, sources?.length ?? 0);
+            if (idx !== null) {
               return (
                 <button
                   type="button"
-                  onClick={() => onCiteClick?.(idx)}
+                  aria-label={`Źródło ${idx + 1}`}
+                  onClick={() => onCiteClick?.(messageId, idx)}
                   className="mx-0.5 inline-flex items-center rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
                 >
                   {children}
                 </button>
               );
             }
+            if (!href || !/^https?:\/\//i.test(href)) return <>{children}</>;
             return (
-              <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline" {...rest}>
+              <a {...rest} href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline">
                 {children}
               </a>
             );
           },
+          // Answers are shaped by uploaded files, and loading an image would send data to its host.
+          img({ alt }) {
+            return <>{alt}</>;
+          },
           code({ className, children, ...rest }) {
             const match = /language-(\w+)/.exec(className || "");
             const code = String(children).replace(/\n$/, "");
-            if (match) {
-              return (
-                <SyntaxHighlighter
-                  style={oneDark}
-                  language={match[1]}
-                  PreTag="div"
-                  customStyle={{ margin: "0.75rem 0", borderRadius: "0.5rem", fontSize: "0.8rem" }}
-                >
-                  {code}
-                </SyntaxHighlighter>
-              );
-            }
+            if (match) return <CodeBlock language={match[1]} code={code} />;
             return (
               <code className="rounded bg-white/10 px-1.5 py-0.5 text-xs" {...rest}>
                 {children}
@@ -144,4 +105,4 @@ export function MessageContent({ content, sources, streaming, onCiteClick }: Pro
       )}
     </div>
   );
-}
+});

@@ -13,10 +13,12 @@ import type { Source } from "@/types/api";
 
 interface Props {
   sources: Source[];
-  highlightedIndex?: number | null;
+  /** A new object for every click on a citation, so the same source can be opened again. */
+  highlighted?: { index: number } | null;
 }
 
-export function SourcesList({ sources, highlightedIndex }: Props) {
+export function SourcesList({ sources, highlighted }: Props) {
+  const highlightedIndex = highlighted?.index ?? null;
   const [outerOpen, setOuterOpen] = useState(false);
   const [openItems, setOpenItems] = useState<Set<number>>(new Set());
   const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -30,7 +32,8 @@ export function SourcesList({ sources, highlightedIndex }: Props) {
         itemRefs.current.get(highlightedIndex)?.scrollIntoView({ behavior: "smooth", block: "center" });
       }, 150);
     });
-  }, [highlightedIndex]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the object changes on every click
+  }, [highlighted]);
 
   if (sources.length === 0) return null;
 
@@ -47,7 +50,7 @@ export function SourcesList({ sources, highlightedIndex }: Props) {
     <Collapsible open={outerOpen} onOpenChange={setOuterOpen} className="rounded-md border">
       <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm font-medium text-muted-foreground hover:bg-muted/50">
         <span>Źródła ({sources.length})</span>
-        <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+        <ChevronDown className="size-4 transition-transform group-data-[panel-open]:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-2 px-3 pb-3">
         {sources.map((s, i) => {
@@ -77,12 +80,12 @@ export function SourcesList({ sources, highlightedIndex }: Props) {
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
                     <Badge variant="secondary">score {s.score.toFixed(3)}</Badge>
-                    <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+                    <ChevronDown className="size-4 transition-transform group-data-[panel-open]:rotate-180" />
                   </span>
                 </CollapsibleTrigger>
               </div>
               <CollapsibleContent className="whitespace-pre-wrap border-t px-3 py-2 text-sm text-muted-foreground">
-                {s.content}
+                {s.content || "Dokument został usunięty."}
               </CollapsibleContent>
             </Collapsible>
           );

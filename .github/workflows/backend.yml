@@ -1,15 +1,13 @@
 name: Deploy backend
 
 # Required: Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-#           Variables: AZURE_RESOURCE_GROUP, ACR_NAME, BACKEND_APP_NAME
+#           Variables: AZURE_RESOURCE_GROUP, ACR_NAME, BACKEND_APP_NAME, WORKER_APP_NAME
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-    paths:
-      - "backend/**"
-      - ".github/workflows/backend.yml"
-  workflow_dispatch:
 
 permissions:
   id-token: write # OIDC token for azure/login
@@ -18,10 +16,19 @@ permissions:
 jobs:
   deploy:
     # Skipped until the Azure resources exist and the repository variables are set.
-    if: vars.ACR_NAME != ''
+    # The event check keeps out pull requests from a fork's own `main` branch.
+    if: >-
+      vars.ACR_NAME != '' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event != 'pull_request'
+    concurrency:
+      group: deploy-backend
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }} # the commit CI tested
 
       - name: Azure login (OIDC)
         uses: azure/login@v2
@@ -34,13 +41,16 @@ jobs:
         run: |
           az acr build \
             --registry "${{ vars.ACR_NAME }}" \
-            --image "azure-rag-backend:${{ github.sha }}" \
+            --image "azure-rag-backend:${{ github.event.workflow_run.head_sha }}" \
             --image "azure-rag-backend:latest" \
             ./backend
 
-      - name: Deploy to Container App
+      # The worker runs the same image, so both roll forward together.
+      - name: Deploy to Container Apps
         run: |
-          az containerapp update \
-            --name "${{ vars.BACKEND_APP_NAME }}" \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --image "${{ vars.ACR_NAME }}.azurecr.io/azure-rag-backend:${{ github.sha }}"
+          for app in "${{ vars.BACKEND_APP_NAME }}" "${{ vars.WORKER_APP_NAME }}"; do
+            az containerapp update \
+              --name "$app" \
+              --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+              --image "${{ vars.ACR_NAME }}.azurecr.io/azure-rag-backend:${{ github.event.workflow_run.head_sha }}"
+          done

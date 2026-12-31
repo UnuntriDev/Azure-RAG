@@ -43,12 +43,11 @@ async def generate_answer(
     deployment: str,
     question: str,
     chunks: list[dict],
-    history: list[dict] | None = None,
     system_prompt: str | None = None,
 ) -> str:
     response = await client.chat.completions.create(
         model=deployment,
-        messages=build_messages(question, chunks, history, system_prompt),
+        messages=build_messages(question, chunks, system_prompt=system_prompt),
         temperature=TEMPERATURE,
         max_tokens=2048,
     )

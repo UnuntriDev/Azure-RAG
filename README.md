@@ -3,8 +3,8 @@
 Upload documents (PDF, Word, Excel, CSV), ask questions, get answers grounded in your files
 **with citations** that point to the page, spreadsheet rows or section. The interface and the answers
 are in Polish. Answers stream token by token, and a LangGraph agent decides when to search, compare
-documents or calculate. It runs locally with Docker Compose. The Azure hosting is described in Bicep but has not
-been deployed.
+documents or calculate. It runs locally with Docker Compose. The Azure hosting is described in
+Terraform but has not been deployed.
 
 **Stack:** FastAPI + Postgres 16 (metadata) · Azure AI Search (hybrid BM25+vector) · Azure OpenAI
 (`gpt-4o-mini` or another chat deployment, `text-embedding-3-small` for embeddings) · Azure Blob ·
@@ -55,6 +55,7 @@ flowchart TB
     Worker --> Search
     Retrieval --> Emb
     Retrieval --> Search
+    Retrieval -->|cache| Redis
     Agent --> ChatLLM
     Generation --> ChatLLM
 
@@ -67,9 +68,15 @@ flowchart TB
   the fragments they were based on. The full text and its vectors live in Azure AI Search.
 - Ingestion runs on a **Redis queue** consumed by a worker process (`python -m app.worker`);
   if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. A job stays recorded in
-  Redis until it is done, so a restarted worker finishes what it was doing. The document row
-  drives state: `pending → processing → indexed | failed`.
-- Delete removes a document from **all three** stores (Postgres row, Blob original, AI Search chunks).
+  Redis until it is done, so a restarted worker finishes what it was doing, and each running job
+  holds a lease, so a second worker does not redo it. The worker tries again after a temporary
+  Azure failure (throttling, a timeout) and queues again a job that Redis has lost. The document
+  row drives state: `pending → processing → indexed | failed`.
+- Delete removes the document row, the Blob original and its AI Search chunks, and blanks the
+  text of its fragments in saved answers and query logs. The file name and location stay as a
+  label, and so does the answer the model wrote. Deleting a conversation removes its messages
+  together with the query logs and traces of its questions. Query logs and traces are also
+  deleted by the worker once they are older than `LOG_RETENTION_DAYS`.
 
 ## Getting started
 
@@ -124,13 +131,14 @@ docker compose up --build
 
 Migrations run on start. Upload a document and ask a question.
 
-> **Port conflict?** `BACKEND_PORT=8002 docker compose up --build` moves the backend and points the
-> frontend at it.
+> **Port conflict?** Set `BACKEND_PORT` or `FRONTEND_PORT` in `.env`. The allowed origin follows
+> `FRONTEND_PORT`, unless `.env` sets its own `CORS_ORIGINS`. Postgres (5432) and Redis (6379) use
+> fixed ports, open to this machine only.
 
 ### Frontend hot-reload (optional)
 
 If you want live reload while editing the UI, start only the backend in Docker and run the frontend
-with Node.js 20 or newer. Port 3000 has to be free, because the backend accepts requests from that
+with Node.js 24 or newer. Port 3000 has to be free, because the backend accepts requests from that
 origin only.
 
 ```bash
@@ -159,12 +167,18 @@ cursor-paginated: `{items: [...], next_cursor}` (pass `?cursor=` for the next pa
 | GET    | `/api/prompts`               | available prompt versions (answer styles) |
 | GET    | `/api/traces`                | agent/RAG traces (paginated) · `/{id}` for one |
 | POST   | `/api/auth/login`            | exchange Google ID token → HttpOnly session cookie |
-| POST   | `/api/auth/logout`           | clear the session cookie |
+| POST   | `/api/auth/logout`           | clear the session cookie and refuse its token from then on |
 | GET    | `/api/auth/me`               | current user (from cookie) |
-| GET    | `/api/health` · `/api/ready` | liveness · readiness |
+| GET    | `/api/health` · `/api/ready` | liveness · readiness (503 while Postgres is unreachable or an Azure endpoint is not set) |
 
-When `GOOGLE_CLIENT_ID` is set, every `/api/*` route (except auth + health) requires a valid
-session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_token>` (curl/Postman).
+When `GOOGLE_CLIENT_ID` is set, every `/api/*` route (except `/api/auth/*`, `/api/health` and
+`/api/ready`) requires a valid session - sent as an HttpOnly cookie (browser) or
+`Authorization: Bearer <id_token>` (curl/Postman). The interactive API docs at
+http://localhost:8000/docs are public.
+
+With sign-in on, a request that changes data (POST, PUT, PATCH, DELETE) is refused with 403 when
+its `Origin` header is not listed in `CORS_ORIGINS`. That includes "Try it out" in `/docs`, unless
+the API's own origin is listed. Requests without an `Origin` header (curl) pass.
 
 ## Environment variables
 
@@ -180,7 +194,7 @@ session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_tok
 | Session cookie| `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_DOMAIN` - for cross-site prod use `none` + `true` |
 | Redis        | `REDIS_URL` - empty disables caching + the queue (the backend then indexes files itself); Docker Compose always sets it |
 | Telemetry    | `APPLICATIONINSIGHTS_CONNECTION_STRING` (optional) |
-| App          | `CORS_ORIGINS` (exact origins, no `*`), `LOG_LEVEL`, `MAX_UPLOAD_MB`, `HTTPS_REDIRECT` |
+| App          | `CORS_ORIGINS` (exact origins, no `*`), `LOG_LEVEL`, `MAX_UPLOAD_MB`, `HTTPS_REDIRECT`, `LOG_RETENTION_DAYS` (query logs and traces older than this are deleted, default 90) |
 | Frontend     | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_SHOW_TRACES` |
 
 > `.env` is gitignored. Never commit real keys; rotate them if they ever leak.
@@ -190,31 +204,41 @@ session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_tok
 Optional, off by default. Set `GOOGLE_CLIENT_ID` (backend) + `NEXT_PUBLIC_GOOGLE_CLIENT_ID`
 (frontend, same value) to require Google sign-in. The session is a verified Google ID token
 stored in an **HttpOnly cookie** (`SameSite`/`Secure` configurable), so scripts cannot read it after
-sign-in. It lasts one hour, then you sign in again. Because auth uses cookies, `CORS_ORIGINS` must list exact frontend
-origins (`*` is rejected by browsers with credentials), and a cross-domain frontend/API needs
-`COOKIE_SAMESITE=none` + `COOKIE_SECURE=true`.
+sign-in. It lasts one hour, then the app returns to the sign-in screen. Any Google account can sign in: there is no
+allow-list, so restrict access before using real data.
+
+`CORS_ORIGINS` must list exact frontend origins. Never use `*`: the server would then accept
+credentialed requests from any website. A frontend and API on different sites need
+`COOKIE_SAMESITE=none` + `COOKIE_SECURE=true`, and browsers that block third-party cookies (Safari)
+still drop that cookie. Host both under one domain (`app.example.com`, `api.example.com`) to avoid it.
 
 With sign-in on, every search is limited to the caller's own documents. Files indexed before this
 rule existed, or while sign-in was off, have no owner in the search index: upload them again.
+Documents, conversations and traces created while sign-in was off have no owner either, and are
+hidden from every signed-in user.
 
 ## Adding your first document
 
 Supported formats: **PDF, Word (.docx), Excel (.xlsx), CSV**. Legacy binary `.doc`/`.xls` are
-rejected with a clear message (save as `.docx`/`.xlsx`).
+rejected with a clear message (save as `.docx`/`.xlsx`). A file is refused, with a message on the
+Dokumenty page, above `MAX_UPLOAD_MB` (50 MB), 100 MB unpacked, 2000 PDF pages, 20 million
+spreadsheet cells or 5000 fragments, or when a PDF takes more than 5 minutes to read. CSV may be
+UTF-8 or Windows-1250. Every other request body is limited to 1 MB.
 
 1. Open http://localhost:3000
-2. Attach a file with the `+` button. Its status changes from `pending` to `processing` and `indexed`.
+2. Attach a file with the `+` button. The Dokumenty page shows its status: *Oczekuje*,
+   *Przetwarzanie*, *Zaindeksowany*.
 3. Ask a question. The chat shows citations as numbers that open the source fragment with its score.
-   Questions outside the documents return *"Nie znalazłem tej informacji w dokumentach."* ("I couldn't
-   find this information in the documents").
+   The model is instructed to answer *"Nie znalazłem tej informacji w dokumentach."* ("I couldn't
+   find this information in the documents") when the documents do not contain the answer.
 
 The API returns citations as text, with a Polish label that depends on the format:
 
 | Format | Citation |
 |--------|----------|
 | PDF    | `[file.pdf, s. 7]` (page) |
-| Excel  | `[data.xlsx, arkusz Sales, w. 10–60]` (sheet, rows) |
-| CSV    | `[data.csv, wiersze 10–60]` (rows) |
+| Excel  | `[data.xlsx, arkusz Sales, w. 2–51]` (sheet, rows) |
+| CSV    | `[data.csv, wiersze 2–51]` (rows) |
 | Word   | `[note.docx, sekcja: Intro]` or `[note.docx, tabela 1]` (section, table) |
 
 ## Project structure
@@ -224,19 +248,20 @@ azure-rag/
 ├── backend/            # FastAPI: routers, services (ingestion/retrieval/generation/agent/storage),
 │                       #   auth, worker (Redis queue), db, alembic, tests
 ├── frontend/           # Next.js 15 App Router: app/, components/, lib/api.ts, types/api.ts
-├── infra/              # Bicep IaC (Container App, Postgres, Static Web App, Key Vault) - see infra/README.md
-├── .github/workflows/  # CI (ruff, black, pytest, eslint, build) and Azure deploy workflows
+├── infra/              # Terraform (Container Apps, Postgres, Redis, Key Vault, Static Web App) - see infra/README.md
+├── .github/workflows/  # CI (lint, tests, migrations on Postgres, build, terraform); deploys run after CI passes
 ├── docs/azure-setup.md # az CLI steps to provision the Azure resources
 └── docker-compose.yml  # Postgres + Redis + backend + worker + frontend
 ```
 
 ## Code quality
 
-These commands need [uv](https://docs.astral.sh/uv/) and Node.js 20 or newer.
+These commands need [uv](https://docs.astral.sh/uv/) and Node.js 24 or newer.
 
 - Backend (`backend/`): `uv run ruff check .` + `uv run black .`
 - Tests (`backend/`): `uv run pytest`
-- Frontend (`frontend/`): `npm run lint`
+- Frontend (`frontend/`): `npm run lint` + `npm test` (citation matching)
+- Infrastructure (`infra/`): `terraform validate` + `terraform test`
 
 **Pre-commit hooks** run the linters and formatters, but not the tests, on `git commit`. ESLint needs
 `npm install` in `frontend/` first:
@@ -266,14 +291,26 @@ Works locally:
 
 - Ingestion of PDF, Word, Excel and CSV, and hybrid search with citations.
 - Streaming chat with saved conversations, optionally limited to attached files.
-- Agent with `search_documents`, `compare_documents` and `calculator`.
-- Google sign-in, per-IP rate limits, Redis cache and ingestion queue.
-- Request timeline of each answer, hidden until `NEXT_PUBLIC_SHOW_TRACES=true`.
+- Agent with `search_documents`, `compare_documents` (two searches side by side) and `calculator`.
+- Google sign-in, per-user rate limits, Redis cache and ingestion queue.
+- Request timeline of each completed chat answer. Its menu link is hidden until
+  `NEXT_PUBLIC_SHOW_TRACES=true`.
 
 Not done yet:
 
-- The Bicep templates have never been deployed, and they do not set up sign-in, Redis, the worker or
-  telemetry. See `infra/README.md`.
-- Conversations, documents and traces past the first 50 are only reachable through the API.
-- Document analysis reads at most 30 fragments, so it covers only part of a long file.
-- The frontend has no automated tests.
+- The Terraform configuration has never been applied to a real subscription and the deploy
+  workflows have never run. See `infra/README.md`.
+- The apps sign in to Postgres as its admin user and to Azure OpenAI, AI Search and Blob with
+  keys, not with their managed identity. The connection to Postgres is encrypted, but the
+  server's certificate is not verified.
+- The API reference at `/docs` is public, also with sign-in on.
+- Document analysis reads the first 30 fragments, so it covers only the start of a long file.
+- The frontend has automated tests for citation matching only.
+- Rate limits are shared between replicas only when Redis is configured. A caller who is not
+  signed in is counted by the last `X-Forwarded-For` entry, which is right behind exactly one proxy.
+- Search stems Polish words only in an index created by this version: for an older one, set a new
+  `AZURE_SEARCH_INDEX_NAME` and upload the documents again.
+- Scanned PDFs fail, because there is no OCR. The first row of an Excel or CSV file is always
+  treated as the header.
+- Citations are written by the model. One that matches no source is shown as plain text, but a
+  real source cited for something it does not say is not detected.

@@ -8,8 +8,9 @@ from azure.search.documents.aio import SearchClient
 from azure.search.documents.models import QueryType, VectorizedQuery
 from openai import AsyncAzureOpenAI
 
-from app.services.cache import SEARCH_TTL, get_cached, search_key, set_cached
+from app.services.cache import SEARCH_TTL, get_cached, search_key, search_version, set_cached
 from app.services.ingestion.embedder import embed_texts
+from app.services.storage.search import OP_TIMEOUT
 
 TOP_K = 5
 
@@ -51,6 +52,7 @@ async def hybrid_search(
         doc_ids=document_ids,
         top_k=top_k,
         semantic=bool(semantic_config),
+        version=await search_version(user_id),
     )
     cached = await get_cached(key)
     if cached is not None:
@@ -72,7 +74,8 @@ async def hybrid_search(
         search_kwargs["query_type"] = QueryType.SEMANTIC
         search_kwargs["semantic_configuration_name"] = semantic_config
 
-    results = await search_client.search(**search_kwargs)
+    # The SDK's default waits minutes, and the chat would hang with it.
+    results = await search_client.search(**search_kwargs, timeout=OP_TIMEOUT)
 
     chunks: list[dict] = []
     async for r in results:
@@ -85,10 +88,11 @@ async def hybrid_search(
                 "page": r["page"],
                 "location": r.get("location") or f"s. {r['page']}",
                 "chunk_index": r["chunk_index"],
-                "content": r["content"],
+                "content": r["content"].replace("\x00", ""),  # Postgres rejects NUL
                 "score": score,
             }
         )
 
-    await set_cached(key, chunks, SEARCH_TTL)
+    if chunks:  # a document shows up in the index a moment after it is marked indexed
+        await set_cached(key, chunks, SEARCH_TTL)
     return chunks

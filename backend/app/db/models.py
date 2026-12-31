@@ -37,10 +37,7 @@ class Document(Base):
         onupdate=func.now(),
     )
 
-    __table_args__ = (
-        Index("ix_documents_status_created_at", "status", "created_at"),
-        Index("ix_documents_user_id_created_at", "user_id", "created_at"),
-    )
+    __table_args__ = (Index("ix_documents_user_id_created_at", "user_id", "created_at"),)
 
 
 class Conversation(Base):
@@ -101,6 +98,13 @@ class QueryLog(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
     )
+    # Set for chat answers, so deleting a conversation removes its copies of the text too.
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     question: Mapped[str] = mapped_column(Text, nullable=False)
     answer: Mapped[str] = mapped_column(Text, nullable=False)
@@ -122,12 +126,19 @@ class QueryLog(Base):
 
 
 class Trace(Base):
-    """Per-request trace; spans is an ordered timeline of sub-calls with durations."""
+    """Trace of one completed chat answer; spans is an ordered timeline of timed sub-calls."""
 
     __tablename__ = "traces"
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    # Set for chat answers, so deleting a conversation removes its copies of the text too.
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     kind: Mapped[str] = mapped_column(String(20), nullable=False)  # 'agent' | 'rag'

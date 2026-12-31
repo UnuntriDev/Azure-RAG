@@ -17,21 +17,35 @@ from app.services.ingestion.parsers import ParsedSegment
 from app.services.retrieval.retriever import hybrid_search
 from app.services.storage.search import build_index, ensure_index
 
+HIT = {
+    "document_id": "d1",
+    "filename": "a.pdf",
+    "page": 1,
+    "location": "s. 1",
+    "chunk_index": 0,
+    "content": "tekst",
+    "@search.score": 1.0,
+}
+
 
 class FakeSearch:
-    """Records the filter of every search and returns no hits."""
+    """Records the filter of every search and returns the given hits."""
 
-    def __init__(self):
+    def __init__(self, *hits: dict, during_search=None):
         self.filters: list[str | None] = []
+        self.hits = hits
+        self.during_search = during_search
 
     async def search(self, **kwargs):
         self.filters.append(kwargs["filter"])
+        if self.during_search:
+            await self.during_search()
 
-        async def no_hits():
-            return
-            yield
+        async def pages():
+            for hit in self.hits:
+                yield hit
 
-        return no_hits()
+        return pages()
 
 
 @pytest.fixture(autouse=True)
@@ -59,13 +73,36 @@ async def test_empty_document_list_searches_nothing():
 
 
 async def test_cached_results_are_not_shared_between_users():
-    search = FakeSearch()
+    search = FakeSearch(HIT)
     redis = fakeredis.FakeAsyncRedis(decode_responses=True)
     with patch("app.services.cache._client", redis):
         await hybrid_search(search, None, "emb", "q", user_id="alice")
         await hybrid_search(search, None, "emb", "q", user_id="alice")  # served from cache
         await hybrid_search(search, None, "emb", "q", user_id="bob")
     assert search.filters == ["user_id eq 'alice'", "user_id eq 'bob'"]
+
+
+async def test_empty_result_is_not_cached():
+    """A new document reaches the index a moment after it is marked indexed."""
+    search = FakeSearch()
+    with patch("app.services.cache._client", fakeredis.FakeAsyncRedis(decode_responses=True)):
+        await hybrid_search(search, None, "emb", "q", user_id="alice")
+        await hybrid_search(search, None, "emb", "q", user_id="alice")
+    assert len(search.filters) == 2
+
+
+async def test_search_that_ran_during_a_delete_is_not_served_afterwards():
+    from app.services.cache import invalidate_search_cache
+
+    async def delete_document():
+        await invalidate_search_cache("alice")
+
+    search = FakeSearch(HIT, during_search=delete_document)
+    with patch("app.services.cache._client", fakeredis.FakeAsyncRedis(decode_responses=True)):
+        await hybrid_search(search, None, "emb", "q", user_id="alice")
+        search.during_search = None
+        await hybrid_search(search, None, "emb", "q", user_id="alice")
+    assert len(search.filters) == 2
 
 
 @pytest.mark.parametrize("path", ["/api/query", "/api/chat"])
@@ -124,6 +161,19 @@ async def test_ingestion_stores_the_owner_with_every_chunk(_engine, db_session):
     assert [c["user_id"] for c in chunks] == ["alice"]
     await db_session.refresh(doc)
     assert doc.status == "indexed"
+
+
+async def test_existing_index_keeps_its_analyzer():
+    """Azure AI Search refuses to change it, so trying would break every startup and ingest."""
+    old = build_index("docs")
+    content = next(f for f in old.fields if f.name == "content")
+    assert content.analyzer_name == "pl.microsoft"
+    content.analyzer_name = None
+    index_client = SimpleNamespace(
+        get_index=AsyncMock(return_value=old), create_or_update_index=AsyncMock()
+    )
+    await ensure_index(index_client, "docs")
+    index_client.create_or_update_index.assert_not_awaited()
 
 
 async def test_existing_index_gains_the_owner_field_and_keeps_its_settings():

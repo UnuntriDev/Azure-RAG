@@ -18,7 +18,7 @@ const mono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "Azure RAG Assistant",
-  description: "Wgrywaj PDF-y i zadawaj pytania oparte na treści dokumentów.",
+  description: "Wgrywaj pliki PDF, Word, Excel i CSV i zadawaj pytania oparte na ich treści.",
 };
 
 export default function RootLayout({

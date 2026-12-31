@@ -1,10 +1,8 @@
 """Integration tests: GET /api/prompts."""
 
-import pytest
 from httpx import AsyncClient
 
 
-@pytest.mark.asyncio
 async def test_list_prompts(client: AsyncClient):
     resp = await client.get("/api/prompts")
     assert resp.status_code == 200

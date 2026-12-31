@@ -1,11 +1,13 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
+
+from app.schemas.query import Question
 
 
 class ChatRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
+    question: Question
     conversation_id: uuid.UUID | None = None
     # True: LangGraph agent with tools. False: one search followed by one answer.
     agent: bool = True
