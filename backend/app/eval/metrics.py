@@ -1,4 +1,10 @@
-"""LLM-as-judge RAG metrics, each returning float in [0, 1]:
+"""RAG metrics, each returning float in [0, 1].
+
+Checked by string comparison, so they repeat exactly for the same answer:
+hit:               the fragment with the answer was among the retrieved ones
+correct:           the answer has every expected value, or says that the documents do not know
+
+Scored by an LLM judge:
 faithfulness:      fraction of answer claims supported by retrieved context
 answer_relevancy:  cosine similarity of the question to questions generated from the answer
 context_precision: average precision, i.e. whether relevant chunks rank near the top
@@ -10,7 +16,27 @@ import math
 from openai import AsyncAzureOpenAI
 from pydantic import BaseModel, Field
 
+from app.eval.golden_set import GoldenQuestion
+from app.services.generation.prompts import NOT_FOUND_MESSAGE
 from app.services.ingestion.embedder import embed_texts
+
+
+def _contains(text: str, phrase: str) -> bool:
+    """Ignores case and spaces: "5 602 zł" is the 5602 the question asks for."""
+    return "".join(phrase.split()).casefold() in "".join(text.split()).casefold()
+
+
+def hit(gq: GoldenQuestion, chunks: list[dict]) -> float:
+    return float(
+        any(c["filename"] == gq.source and _contains(c["content"], gq.evidence) for c in chunks)
+    )
+
+
+def correct(gq: GoldenQuestion, answer: str) -> float:
+    refused = _contains(answer, NOT_FOUND_MESSAGE)
+    if gq.source is None:
+        return float(refused)
+    return float(not refused and all(_contains(answer, value) for value in gq.expected))
 
 
 class _Statements(BaseModel):

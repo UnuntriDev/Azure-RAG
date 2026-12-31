@@ -1,0 +1,121 @@
+Numer;Data;Klient;Kod produktu;Produkt;Sztuk;Wartość netto zł;Status
+Z/001/2026;2026-01-13;Pensjonat Limba;SJ-111;Regał Kosówka (buk);5;8800;zrealizowane
+Z/002/2026;2026-01-12;Biuro Rachunkowe Bilans;SJ-118;Biurko Szałas (dąb);4;12096;zrealizowane
+Z/003/2026;2026-01-02;Hotel Orawa;SJ-117;Biurko Szałas (buk);7;15680;anulowane
+Z/004/2026;2026-01-08;Hotel Orawa;SJ-114;Szafa Morskie Oko (dąb);3;28269;anulowane
+Z/005/2026;2026-01-04;Kawiarnia Pod Zegarem;SJ-102;Stół Baca (dąb);19;84398;zrealizowane
+Z/006/2026;2026-01-13;Pensjonat Limba;SJ-119;Ławka Potok (buk);19;16910;w produkcji
+Z/007/2026;2026-01-28;Szkoła Podstawowa nr 4 w Myślicach;SJ-102;Stół Baca (dąb);18;79956;wysłane
+Z/008/2026;2026-01-18;Hotel Orawa;SJ-114;Szafa Morskie Oko (dąb);5;47115;wysłane
+Z/009/2026;2026-01-06;Hotel Orawa;SJ-118;Biurko Szałas (dąb);22;66528;w produkcji
+Z/010/2026;2026-01-18;Hotel Orawa;SJ-112;Regał Kosówka (dąb);4;9504;zrealizowane
+Z/011/2026;2026-01-16;Klinika Vena;SJ-120;Ławka Potok (dąb);7;8414;anulowane
+Z/012/2026;2026-01-19;Przedszkole Sówka;SJ-111;Regał Kosówka (buk);15;26400;wysłane
+Z/013/2026;2026-01-26;Szkoła Podstawowa nr 4 w Myślicach;SJ-110;Komoda Regle (dąb);8;29056;w produkcji
+Z/014/2026;2026-01-10;Klinika Vena;SJ-103;Stół Halny (buk);19;78850;anulowane
+Z/015/2026;2026-01-15;Biblioteka w Zarzeczu;SJ-111;Regał Kosówka (buk);24;42240;zrealizowane
+Z/016/2026;2026-01-14;Szkoła Podstawowa nr 4 w Myślicach;SJ-104;Stół Halny (dąb);17;95234;wysłane
+Z/017/2026;2026-01-14;Pensjonat Limba;SJ-105;Ława Giewont (buk);16;23680;zrealizowane
+Z/018/2026;2026-01-26;Restauracja Koliba;SJ-118;Biurko Szałas (dąb);19;57456;wysłane
+Z/019/2026;2026-01-20;Przedszkole Sówka;SJ-123;Stolik Świstak (buk);12;7440;anulowane
+Z/020/2026;2026-01-09;Przedszkole Sówka;SJ-103;Stół Halny (buk);3;12450;zrealizowane
+Z/021/2026;2026-01-23;Biblioteka w Zarzeczu;SJ-102;Stół Baca (dąb);24;106608;anulowane
+Z/022/2026;2026-01-13;Restauracja Koliba;SJ-110;Komoda Regle (dąb);23;83536;zrealizowane
+Z/023/2026;2026-01-06;Biuro Rachunkowe Bilans;SJ-115;Łóżko Hala (buk);12;46440;zrealizowane
+Z/024/2026;2026-01-07;Biblioteka w Zarzeczu;SJ-116;Łóżko Hala (dąb);2;10448;w produkcji
+Z/025/2026;2026-01-13;Gmina Jaworzec;SJ-124;Stolik Świstak (dąb);8;6696;anulowane
+Z/026/2026;2026-01-15;Gmina Jaworzec;SJ-103;Stół Halny (buk);6;24900;wysłane
+Z/027/2026;2026-01-28;Klinika Vena;SJ-105;Ława Giewont (buk);14;20720;wysłane
+Z/028/2026;2026-01-12;Gmina Jaworzec;SJ-123;Stolik Świstak (buk);14;8680;w produkcji
+Z/029/2026;2026-01-06;Szkoła Podstawowa nr 4 w Myślicach;SJ-105;Ława Giewont (buk);3;4440;w produkcji
+Z/030/2026;2026-01-01;Przedszkole Sówka;SJ-122;Witryna Turnia (dąb);8;33696;w produkcji
+Z/031/2026;2026-01-01;Szkoła Podstawowa nr 4 w Myślicach;SJ-109;Komoda Regle (buk);10;26900;anulowane
+Z/032/2026;2026-01-20;Biuro Rachunkowe Bilans;SJ-118;Biurko Szałas (dąb);12;36288;wysłane
+Z/033/2026;2026-01-28;Klinika Vena;SJ-105;Ława Giewont (buk);23;34040;zrealizowane
+Z/034/2026;2026-01-26;Klinika Vena;SJ-115;Łóżko Hala (buk);22;85140;anulowane
+Z/035/2026;2026-01-13;Hotel Orawa;SJ-113;Szafa Morskie Oko (buk);13;90740;anulowane
+Z/036/2026;2026-01-02;Kawiarnia Pod Zegarem;SJ-121;Witryna Turnia (buk);13;40560;zrealizowane
+Z/037/2026;2026-01-06;Hotel Orawa;SJ-107;Krzesło Redyk (buk);15;8100;wysłane
+Z/038/2026;2026-01-04;Pensjonat Limba;SJ-120;Ławka Potok (dąb);2;2404;w produkcji
+Z/039/2026;2026-01-12;Biuro Rachunkowe Bilans;SJ-118;Biurko Szałas (dąb);4;12096;zrealizowane
+Z/040/2026;2026-01-20;Gmina Jaworzec;SJ-103;Stół Halny (buk);7;29050;w produkcji
+Z/041/2026;2026-02-12;Biuro Rachunkowe Bilans;SJ-121;Witryna Turnia (buk);9;28080;wysłane
+Z/042/2026;2026-02-04;Przedszkole Sówka;SJ-116;Łóżko Hala (dąb);4;20896;anulowane
+Z/043/2026;2026-02-10;Hotel Orawa;SJ-116;Łóżko Hala (dąb);16;83584;w produkcji
+Z/044/2026;2026-02-11;Biblioteka w Zarzeczu;SJ-104;Stół Halny (dąb);24;134448;anulowane
+Z/045/2026;2026-02-17;Pensjonat Limba;SJ-123;Stolik Świstak (buk);6;3720;w produkcji
+Z/046/2026;2026-02-05;Klinika Vena;SJ-117;Biurko Szałas (buk);12;26880;zrealizowane
+Z/047/2026;2026-02-21;Hotel Orawa;SJ-117;Biurko Szałas (buk);10;22400;wysłane
+Z/048/2026;2026-02-06;Restauracja Koliba;SJ-117;Biurko Szałas (buk);12;26880;w produkcji
+Z/049/2026;2026-02-25;Klinika Vena;SJ-118;Biurko Szałas (dąb);18;54432;wysłane
+Z/050/2026;2026-02-20;Kawiarnia Pod Zegarem;SJ-121;Witryna Turnia (buk);8;24960;w produkcji
+Z/051/2026;2026-02-26;Kawiarnia Pod Zegarem;SJ-113;Szafa Morskie Oko (buk);24;167520;w produkcji
+Z/052/2026;2026-02-12;Pensjonat Limba;SJ-117;Biurko Szałas (buk);16;35840;zrealizowane
+Z/053/2026;2026-02-09;Kawiarnia Pod Zegarem;SJ-109;Komoda Regle (buk);16;43040;wysłane
+Z/054/2026;2026-02-12;Restauracja Koliba;SJ-115;Łóżko Hala (buk);24;92880;zrealizowane
+Z/055/2026;2026-02-08;Przedszkole Sówka;SJ-108;Krzesło Redyk (dąb);4;2916;w produkcji
+Z/056/2026;2026-02-16;Biuro Rachunkowe Bilans;SJ-111;Regał Kosówka (buk);7;12320;zrealizowane
+Z/057/2026;2026-02-12;Hotel Orawa;SJ-116;Łóżko Hala (dąb);21;109704;zrealizowane
+Z/058/2026;2026-02-25;Kawiarnia Pod Zegarem;SJ-113;Szafa Morskie Oko (buk);23;160540;anulowane
+Z/059/2026;2026-02-26;Restauracja Koliba;SJ-106;Ława Giewont (dąb);14;27972;zrealizowane
+Z/060/2026;2026-02-15;Gmina Jaworzec;SJ-124;Stolik Świstak (dąb);13;10881;zrealizowane
+Z/061/2026;2026-02-06;Szkoła Podstawowa nr 4 w Myślicach;SJ-124;Stolik Świstak (dąb);6;5022;zrealizowane
+Z/062/2026;2026-02-15;Szkoła Podstawowa nr 4 w Myślicach;SJ-105;Ława Giewont (buk);19;28120;anulowane
+Z/063/2026;2026-02-05;Klinika Vena;SJ-122;Witryna Turnia (dąb);12;50544;w produkcji
+Z/064/2026;2026-02-26;Hotel Orawa;SJ-101;Stół Baca (buk);1;3290;w produkcji
+Z/065/2026;2026-02-27;Kawiarnia Pod Zegarem;SJ-114;Szafa Morskie Oko (dąb);7;65961;zrealizowane
+Z/066/2026;2026-02-10;Klinika Vena;SJ-109;Komoda Regle (buk);7;18830;w produkcji
+Z/067/2026;2026-02-09;Klinika Vena;SJ-119;Ławka Potok (buk);11;9790;anulowane
+Z/068/2026;2026-02-24;Restauracja Koliba;SJ-105;Ława Giewont (buk);2;2960;anulowane
+Z/069/2026;2026-02-27;Klinika Vena;SJ-122;Witryna Turnia (dąb);19;80028;anulowane
+Z/070/2026;2026-02-18;Szkoła Podstawowa nr 4 w Myślicach;SJ-117;Biurko Szałas (buk);5;11200;zrealizowane
+Z/071/2026;2026-02-20;Pensjonat Limba;SJ-115;Łóżko Hala (buk);6;23220;w produkcji
+Z/072/2026;2026-02-16;Biuro Rachunkowe Bilans;SJ-106;Ława Giewont (dąb);5;9990;zrealizowane
+Z/073/2026;2026-02-11;Klinika Vena;SJ-118;Biurko Szałas (dąb);2;6048;anulowane
+Z/074/2026;2026-02-02;Kawiarnia Pod Zegarem;SJ-104;Stół Halny (dąb);18;100836;w produkcji
+Z/075/2026;2026-02-25;Hotel Orawa;SJ-109;Komoda Regle (buk);2;5380;anulowane
+Z/076/2026;2026-02-25;Hotel Orawa;SJ-118;Biurko Szałas (dąb);1;3024;anulowane
+Z/077/2026;2026-02-17;Biuro Rachunkowe Bilans;SJ-111;Regał Kosówka (buk);20;35200;w produkcji
+Z/078/2026;2026-02-15;Klinika Vena;SJ-123;Stolik Świstak (buk);9;5580;anulowane
+Z/079/2026;2026-02-23;Klinika Vena;SJ-117;Biurko Szałas (buk);8;17920;wysłane
+Z/080/2026;2026-02-27;Przedszkole Sówka;SJ-118;Biurko Szałas (dąb);7;21168;w produkcji
+Z/081/2026;2026-03-13;Przedszkole Sówka;SJ-114;Szafa Morskie Oko (dąb);4;37692;wysłane
+Z/082/2026;2026-03-08;Gmina Jaworzec;SJ-103;Stół Halny (buk);22;91300;zrealizowane
+Z/083/2026;2026-03-10;Hotel Orawa;SJ-107;Krzesło Redyk (buk);22;11880;w produkcji
+Z/084/2026;2026-03-22;Restauracja Koliba;SJ-123;Stolik Świstak (buk);21;13020;w produkcji
+Z/085/2026;2026-03-15;Kawiarnia Pod Zegarem;SJ-109;Komoda Regle (buk);5;13450;zrealizowane
+Z/086/2026;2026-03-06;Kawiarnia Pod Zegarem;SJ-113;Szafa Morskie Oko (buk);16;111680;w produkcji
+Z/087/2026;2026-03-17;Gmina Jaworzec;SJ-123;Stolik Świstak (buk);14;8680;wysłane
+Z/088/2026;2026-03-12;Restauracja Koliba;SJ-114;Szafa Morskie Oko (dąb);7;65961;zrealizowane
+Z/089/2026;2026-03-01;Restauracja Koliba;SJ-124;Stolik Świstak (dąb);12;10044;anulowane
+Z/090/2026;2026-03-01;Gmina Jaworzec;SJ-115;Łóżko Hala (buk);23;89010;wysłane
+Z/091/2026;2026-03-10;Klinika Vena;SJ-117;Biurko Szałas (buk);20;44800;zrealizowane
+Z/092/2026;2026-03-04;Hotel Orawa;SJ-104;Stół Halny (dąb);8;44816;wysłane
+Z/093/2026;2026-03-25;Szkoła Podstawowa nr 4 w Myślicach;SJ-109;Komoda Regle (buk);2;5380;wysłane
+Z/094/2026;2026-03-28;Biblioteka w Zarzeczu;SJ-105;Ława Giewont (buk);14;20720;anulowane
+Z/095/2026;2026-03-17;Biuro Rachunkowe Bilans;SJ-105;Ława Giewont (buk);18;26640;anulowane
+Z/096/2026;2026-03-03;Biblioteka w Zarzeczu;SJ-123;Stolik Świstak (buk);11;6820;zrealizowane
+Z/097/2026;2026-03-14;Hotel Orawa;SJ-123;Stolik Świstak (buk);6;3720;wysłane
+Z/098/2026;2026-03-03;Biblioteka w Zarzeczu;SJ-101;Stół Baca (buk);21;69090;zrealizowane
+Z/099/2026;2026-03-03;Biblioteka w Zarzeczu;SJ-120;Ławka Potok (dąb);8;9616;zrealizowane
+Z/100/2026;2026-03-11;Klinika Vena;SJ-115;Łóżko Hala (buk);1;3870;anulowane
+Z/101/2026;2026-03-05;Pensjonat Limba;SJ-109;Komoda Regle (buk);20;53800;w produkcji
+Z/102/2026;2026-03-09;Pensjonat Limba;SJ-104;Stół Halny (dąb);6;33612;w produkcji
+Z/103/2026;2026-03-21;Biblioteka w Zarzeczu;SJ-107;Krzesło Redyk (buk);10;5400;w produkcji
+Z/104/2026;2026-03-17;Szkoła Podstawowa nr 4 w Myślicach;SJ-110;Komoda Regle (dąb);15;54480;wysłane
+Z/105/2026;2026-03-09;Pensjonat Limba;SJ-112;Regał Kosówka (dąb);1;2376;zrealizowane
+Z/106/2026;2026-03-17;Klinika Vena;SJ-101;Stół Baca (buk);24;78960;w produkcji
+Z/107/2026;2026-03-08;Przedszkole Sówka;SJ-117;Biurko Szałas (buk);16;35840;zrealizowane
+Z/108/2026;2026-03-14;Przedszkole Sówka;SJ-122;Witryna Turnia (dąb);21;88452;anulowane
+Z/109/2026;2026-03-23;Kawiarnia Pod Zegarem;SJ-117;Biurko Szałas (buk);10;22400;w produkcji
+Z/110/2026;2026-03-27;Szkoła Podstawowa nr 4 w Myślicach;SJ-111;Regał Kosówka (buk);7;12320;anulowane
+Z/111/2026;2026-03-27;Szkoła Podstawowa nr 4 w Myślicach;SJ-112;Regał Kosówka (dąb);2;4752;zrealizowane
+Z/112/2026;2026-03-24;Biblioteka w Zarzeczu;SJ-103;Stół Halny (buk);21;87150;anulowane
+Z/113/2026;2026-03-03;Gmina Jaworzec;SJ-106;Ława Giewont (dąb);2;3996;wysłane
+Z/114/2026;2026-03-23;Biblioteka w Zarzeczu;SJ-120;Ławka Potok (dąb);8;9616;zrealizowane
+Z/115/2026;2026-03-06;Biblioteka w Zarzeczu;SJ-115;Łóżko Hala (buk);6;23220;anulowane
+Z/116/2026;2026-03-12;Restauracja Koliba;SJ-101;Stół Baca (buk);9;29610;wysłane
+Z/117/2026;2026-03-10;Kawiarnia Pod Zegarem;SJ-108;Krzesło Redyk (dąb);2;1458;wysłane
+Z/118/2026;2026-03-11;Gmina Jaworzec;SJ-106;Ława Giewont (dąb);1;1998;zrealizowane
+Z/119/2026;2026-03-17;Kawiarnia Pod Zegarem;SJ-116;Łóżko Hala (dąb);9;47016;w produkcji
+Z/120/2026;2026-03-03;Biblioteka w Zarzeczu;SJ-117;Biurko Szałas (buk);1;2240;zrealizowane

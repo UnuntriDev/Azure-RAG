@@ -8,7 +8,7 @@ from app.services.generation.prompts import SYSTEM_PROMPT
 from app.services.tokenizer import encode
 
 TEMPERATURE = 0.1  # low, for repeatable answers
-MAX_CONTEXT_TOKENS = 4000
+MAX_CONTEXT_TOKENS = 5000  # fits TOP_K full fragments
 MAX_ANSWER_TOKENS = 2048
 
 logger = logging.getLogger(__name__)
