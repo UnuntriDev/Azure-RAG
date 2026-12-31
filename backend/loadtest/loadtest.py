@@ -8,6 +8,7 @@ show what the app itself adds, and nothing about Azure's own speed or limits.
 import argparse
 import asyncio
 import json
+import math
 import statistics
 import time
 import uuid
@@ -15,6 +16,11 @@ import uuid
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
+
+from app.auth import issue_session
+from app.db.models import Document
+from app.db.session import SessionLocal
+from app.services.storage.search import EMBEDDING_DIM
 
 EMBEDDING_S = 0.05
 SEARCH_S = 0.1
@@ -30,7 +36,7 @@ fake_openai = FastAPI()
 @fake_openai.post("/openai/deployments/{deployment}/embeddings")
 async def embeddings(deployment: str):
     await asyncio.sleep(EMBEDDING_S)
-    data = [{"object": "embedding", "index": 0, "embedding": [0.1] * 1536}]
+    data = [{"object": "embedding", "index": 0, "embedding": [0.1] * EMBEDDING_DIM}]
     usage = {"prompt_tokens": 1, "total_tokens": 1}
     return {"object": "list", "model": deployment, "data": data, "usage": usage}
 
@@ -55,11 +61,11 @@ async def completions(deployment: str, request: Request):
 
 
 class _FakeSearch:
-    async def search(self, **_):
+    async def search(self, *, top: int, **_):
         await asyncio.sleep(SEARCH_S)
 
         async def results():
-            for i in range(5):
+            for i in range(top):
                 yield {
                     "document_id": str(uuid.uuid4()),
                     "filename": f"plik-{i}.pdf",
@@ -99,8 +105,6 @@ async def _ask(client: httpx.AsyncClient, user: str) -> tuple[float, float] | No
 
 
 def _auth(user: str) -> dict:
-    from app.auth import issue_session
-
     return {"Authorization": f"Bearer {issue_session({'sub': user, 'email': user})}"}
 
 
@@ -109,50 +113,69 @@ async def _person(client: httpx.AsyncClient, user: str, delay: float) -> list:
     return [await _ask(client, user) for _ in range(3)]
 
 
-async def _browse(client: httpx.AsyncClient, seconds: list[float]) -> None:
-    """Somebody opening the document list while the others chat."""
+async def _add_documents() -> None:
+    """One full page of the document list."""
+    async with SessionLocal() as db:
+        db.add_all(
+            Document(filename=f"plik-{i}.pdf", status="indexed", user_id="browser", chunk_count=1)
+            for i in range(50)
+        )
+        await db.commit()
+
+
+async def _browse(client: httpx.AsyncClient, chats: asyncio.Future) -> list[float | None]:
+    """Seconds to open the document list, again and again while the others chat. None: it failed."""
     headers = _auth("browser")
-    while True:
+    seconds: list[float | None] = []
+    while not chats.done():
         start = time.perf_counter()
-        (await client.get("/api/documents", headers=headers)).raise_for_status()
-        seconds.append(time.perf_counter() - start)
+        try:
+            (await client.get("/api/documents", headers=headers)).raise_for_status()
+            seconds.append(time.perf_counter() - start)
+        except httpx.HTTPError:
+            seconds.append(None)
         await asyncio.sleep(0.2)
+    return seconds
 
 
 def _p95(values: list[float]) -> float:
-    return statistics.quantiles(values, n=20)[-1] if len(values) > 1 else values[0]
+    if len(values) < 2:
+        return values[0] if values else math.nan
+    return statistics.quantiles(values, n=20)[-1]
 
 
 async def main(url: str, levels: list[int]) -> None:
     print(f"Fastest possible: first word {FASTEST_FIRST_TOKEN_S:.2f} s, ", end="")
     print(f"answer {FASTEST_ANSWER_S:.2f} s\n")
-    print("| people | failed | first word p50 / p95 | answer p50 / p95 | document list p95 |")
-    print("|---|---|---|---|---|")
+    print("| people | failed | first word p50 / p95 | answer p50 / p95 | list failed | list p95 |")
+    print("|---|---|---|---|---|---|")
+    await _add_documents()
     limits = httpx.Limits(max_connections=None)
     async with httpx.AsyncClient(base_url=url, timeout=60, limits=limits) as client:
         await _ask(client, "warm-up")
         for people in levels:
-            listing: list[float] = []
-            browsing = asyncio.create_task(_browse(client, listing))
             # Spread over one answer: people do not all press Enter in the same millisecond.
-            answers = await asyncio.gather(
+            chats = asyncio.gather(
                 *(
                     _person(client, f"u{people}-{i}", i / people * FASTEST_ANSWER_S)
                     for i in range(people)
                 )
             )
-            browsing.cancel()
+            listing = await _browse(client, chats)  # its last request counts too, however slow
+            answers = await chats
             done = [a for person in answers for a in person if a]
             failed = people * 3 - len(done)
+            loaded = [s for s in listing if s is not None]
+            lists = f"{len(listing) - len(loaded)} of {len(listing)} | {_p95(loaded):.2f} s"
             if not done:
-                print(f"| {people} | {failed} of {people * 3} | - | - | - |", flush=True)
+                print(f"| {people} | {failed} of {people * 3} | - | - | {lists} |", flush=True)
                 continue
             first, total = zip(*done, strict=True)
             print(
                 f"| {people} | {failed} of {people * 3} "
                 f"| {statistics.median(first):.2f} / {_p95(first):.2f} s "
                 f"| {statistics.median(total):.2f} / {_p95(total):.2f} s "
-                f"| {_p95(listing):.2f} s |",
+                f"| {lists} |",
                 flush=True,
             )
 
