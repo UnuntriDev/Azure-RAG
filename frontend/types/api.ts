@@ -15,6 +15,11 @@ export interface DocumentRead {
   updated_at: string;
 }
 
+/** Still on its way to "indexed" or "failed". */
+export function isIndexing(doc: DocumentRead): boolean {
+  return doc.status === "pending" || doc.status === "processing";
+}
+
 export interface DocumentUploadResponse {
   id: string;
   filename: string;

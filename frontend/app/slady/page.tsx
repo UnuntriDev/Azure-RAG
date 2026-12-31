@@ -6,7 +6,7 @@ export default function SladyPage() {
       <div>
         <h1 className="text-3xl font-semibold tracking-tight text-foreground">Ślady zapytań</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Ile czasu zajęły kolejne etapy każdej ukończonej odpowiedzi czatu: wyszukiwanie, narzędzia i odpowiedź.
+          Ile czasu zajęły kolejne etapy każdej odpowiedzi czatu, także przerwanej w trakcie: wyszukiwanie, narzędzia i odpowiedź.
         </p>
       </div>
       <TraceList />

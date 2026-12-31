@@ -81,6 +81,8 @@ services:
         NEXT_PUBLIC_API_URL: http://localhost:${BACKEND_PORT:-8000}
         NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${NEXT_PUBLIC_GOOGLE_CLIENT_ID:-}
         NEXT_PUBLIC_SHOW_TRACES: ${NEXT_PUBLIC_SHOW_TRACES:-false}
+        # The frontend refuses a larger file before sending it: keep it equal to the backend's limit.
+        NEXT_PUBLIC_MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     depends_on:

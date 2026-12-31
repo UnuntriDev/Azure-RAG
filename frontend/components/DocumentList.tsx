@@ -20,7 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api, ApiError } from "@/lib/api";
-import type { DocumentStatus } from "@/types/api";
+import { isIndexing, type DocumentStatus } from "@/types/api";
 
 const STATUS: Record<
   DocumentStatus,
@@ -42,7 +42,7 @@ export function DocumentList() {
 
   // Not plain ["documents"]: the chat caches one plain page under that key.
   const list = usePagedList(["documents", "pages"], api.listDocumentsPage, {
-    pollWhile: (d) => d.status === "pending" || d.status === "processing",
+    pollWhile: isIndexing,
   });
   const { data, isLoading, isError, error } = list;
 

@@ -1,9 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, HelpCircle, Loader2, Sparkles, Tag, X } from "lucide-react";
+import { HelpCircle, Loader2, Sparkles, Tag, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogClose,
@@ -11,6 +12,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ErrorBox } from "@/components/ui/error-box";
 import { api, ApiError } from "@/lib/api";
 
 interface DocumentAnalysisDialogProps {
@@ -54,8 +56,14 @@ export function DocumentAnalysisDialog({
             </div>
           </div>
           <DialogClose
-            aria-label="Zamknij"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Zamknij"
+                className="text-muted-foreground"
+              />
+            }
           >
             <X className="size-4" />
           </DialogClose>
@@ -67,10 +75,9 @@ export function DocumentAnalysisDialog({
               <Loader2 className="size-4 animate-spin" /> Analizuję dokument…
             </div>
           ) : isError ? (
-            <div className="flex items-center gap-2 rounded-lg border border-destructive/40 p-4 text-sm text-destructive">
-              <AlertCircle className="size-4 shrink-0" />
+            <ErrorBox>
               {error instanceof ApiError ? error.message : "Nie udało się przeanalizować dokumentu."}
-            </div>
+            </ErrorBox>
           ) : data ? (
             <div className="space-y-5 text-sm">
               <section>

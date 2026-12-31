@@ -1,10 +1,9 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, MessageSquare, X } from "lucide-react";
-import { toast } from "sonner";
 
-import { DeleteButton } from "@/components/ui/delete-button";
+import { DeleteConversationButton, useDeleteConversation } from "@/components/DeleteConversation";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { LoadMoreButton, usePagedList } from "@/components/ui/paged-list";
 import { api, ApiError } from "@/lib/api";
@@ -25,20 +24,11 @@ export function ConversationHistory({
   onSelect,
   onDeleted,
 }: ConversationHistoryProps) {
-  const queryClient = useQueryClient();
-
   // Fetched only while the drawer is open.
   const list = usePagedList(["conversations"], api.listConversations, { enabled: open });
   const { data: conversations, isLoading, isError, error } = list;
 
-  const del = useMutation({
-    mutationFn: (id: string) => api.deleteConversation(id),
-    onSuccess: (_, id) => {
-      queryClient.invalidateQueries({ queryKey: ["conversations"] });
-      onDeleted(id);
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Nie udało się usunąć rozmowy."),
-  });
+  const del = useDeleteConversation(onDeleted);
 
   return (
     <Dialog
@@ -53,8 +43,14 @@ export function ConversationHistory({
             Historia rozmów
           </DialogTitle>
           <DialogClose
-            aria-label="Zamknij historię"
-            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Zamknij historię"
+                className="text-muted-foreground"
+              />
+            }
           >
             <X className="size-4" />
           </DialogClose>
@@ -94,11 +90,7 @@ export function ConversationHistory({
                         <MessageSquare className="size-4 shrink-0" />
                         <span className="truncate">{c.title || "Bez tytułu"}</span>
                       </button>
-                      <DeleteButton
-                        label={`Usuń rozmowę: ${c.title || "Bez tytułu"}`}
-                        question={`Usunąć rozmowę „${c.title || "Bez tytułu"}”?`}
-                        onConfirm={() => del.mutate(c.id)}
-                      />
+                      <DeleteConversationButton conversation={c} onConfirm={del.mutate} />
                     </div>
                   </li>
                 ))}

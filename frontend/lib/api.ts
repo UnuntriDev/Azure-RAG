@@ -1,6 +1,5 @@
 // Typed fetch wrapper around the FastAPI backend.
 
-import { API_URL } from "@/lib/auth";
 import type {
   ChatRequest,
   ChatSSEEvent,
@@ -15,13 +14,14 @@ import type {
   TraceRead,
 } from "@/types/api";
 
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
+  status: number;
+
+  constructor(status: number, message: string) {
     super(message);
+    this.status = status;
     this.name = "ApiError";
   }
 }
@@ -51,7 +51,7 @@ function requestPage<T>(path: string, cursor: string | null): Promise<CursorPage
   return request(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
     credentials: "include",
@@ -127,11 +127,10 @@ async function chatStream(
   const decoder = new TextDecoder();
   let buffer = "";
   let currentEvent = "";
-  let finished = false;
 
   while (true) {
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) throw new ApiError(0, "Połączenie zostało przerwane przed końcem odpowiedzi.");
     buffer += decoder.decode(value, { stream: true });
 
     const lines = buffer.split("\n");
@@ -156,8 +155,9 @@ async function chatStream(
             break;
           case "done":
             callbacks.onDone(message.data.latency_ms);
-            finished = true;
-            break;
+            // The answer is complete: a connection that breaks while closing must not fail it.
+            void reader.cancel();
+            return;
           case "error":
             throw new ApiError(0, message.data.detail);
         }
@@ -165,8 +165,6 @@ async function chatStream(
       }
     }
   }
-
-  if (!finished) throw new ApiError(0, "Połączenie zostało przerwane przed końcem odpowiedzi.");
 }
 
 export const api = {

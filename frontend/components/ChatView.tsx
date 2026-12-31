@@ -28,9 +28,9 @@ import { SourcesList } from "@/components/SourcesList";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { useChatStream } from "@/lib/useChatStream";
-import type { ChatRequest } from "@/types/api";
+import { isIndexing, type ChatRequest } from "@/types/api";
 
-const MAX_MB = 50;
+const MAX_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB) || 50; // same limit as MAX_UPLOAD_MB in the backend
 const MAX_QUESTION_CHARS = 2000; // same limit as ChatRequest in the backend
 const ALLOWED_EXTENSIONS = [".pdf", ".docx", ".xlsx", ".csv"];
 const ACCEPT =
@@ -108,9 +108,7 @@ export function ChatView() {
     queryKey: ["documents"],
     queryFn: () => api.listDocumentsPage(null),
     refetchInterval: (q) =>
-      q.state.data?.items.some((d) => d.status === "pending" || d.status === "processing")
-        ? 2000
-        : false,
+      q.state.data?.items.some(isIndexing) ? 2000 : false,
   });
   const docs = docsPage?.items;
 
@@ -134,9 +132,7 @@ export function ChatView() {
   // Attached files narrow the search to themselves, so every one of them has to be indexed:
   // a question sent earlier would silently skip the rest. Without attachments any indexed
   // document will do.
-  const attachmentsPending = attached.some(
-    (d) => d.status === "pending" || d.status === "processing",
-  );
+  const attachmentsPending = attached.some(isIndexing);
   const attachmentsFailed = attached.some((d) => d.status === "failed");
   const cannotSubmit =
     attachmentsPending || attachmentsFailed || (attachedIds.length === 0 && noIndexedDocs);
