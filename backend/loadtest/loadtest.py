@@ -1,0 +1,165 @@
+"""How many people can chat at once with one backend replica? See compose.yml for how to run it.
+
+Real: the app, sign-in, rate limits, Postgres, Redis, the OpenAI SDK and the streaming.
+Fake: the model, the embeddings and the search, which answer after a fixed delay. So the numbers
+show what the app itself adds, and nothing about Azure's own speed or limits.
+"""
+
+import argparse
+import asyncio
+import json
+import statistics
+import time
+import uuid
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
+
+EMBEDDING_S = 0.05
+SEARCH_S = 0.1
+FIRST_TOKEN_S = 0.3
+TOKENS = 100
+TOKEN_S = 0.02
+FASTEST_FIRST_TOKEN_S = EMBEDDING_S + SEARCH_S + FIRST_TOKEN_S
+FASTEST_ANSWER_S = FASTEST_FIRST_TOKEN_S + TOKENS * TOKEN_S
+
+fake_openai = FastAPI()
+
+
+@fake_openai.post("/openai/deployments/{deployment}/embeddings")
+async def embeddings(deployment: str):
+    await asyncio.sleep(EMBEDDING_S)
+    data = [{"object": "embedding", "index": 0, "embedding": [0.1] * 1536}]
+    usage = {"prompt_tokens": 1, "total_tokens": 1}
+    return {"object": "list", "model": deployment, "data": data, "usage": usage}
+
+
+@fake_openai.post("/openai/deployments/{deployment}/chat/completions")
+async def completions(deployment: str, request: Request):
+    def piece(delta: dict, finish: str | None = None) -> str:
+        choice = {"index": 0, "delta": delta, "finish_reason": finish}
+        body = {"id": "x", "object": "chat.completion.chunk", "created": 0, "model": deployment}
+        return f"data: {json.dumps(body | {'choices': [choice]})}\n\n"
+
+    async def stream():
+        start = time.perf_counter()
+        for n in range(TOKENS):
+            # Against the clock, so a slow machine does not stretch the model's own time.
+            due = start + FIRST_TOKEN_S + n * TOKEN_S
+            await asyncio.sleep(max(0, due - time.perf_counter()))
+            yield piece({"content": "słowo "})
+        yield piece({}, "stop") + "data: [DONE]\n\n"
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+class _FakeSearch:
+    async def search(self, **_):
+        await asyncio.sleep(SEARCH_S)
+
+        async def results():
+            for i in range(5):
+                yield {
+                    "document_id": str(uuid.uuid4()),
+                    "filename": f"plik-{i}.pdf",
+                    "page": 1,
+                    "chunk_index": i,
+                    "content": "Fragment dokumentu o typowej długości. " * 50,
+                    "@search.score": 1.0,
+                }
+
+        return results()
+
+
+def backend() -> FastAPI:
+    from app.dependencies import get_search_client
+    from app.main import app
+
+    app.dependency_overrides[get_search_client] = _FakeSearch
+    return app
+
+
+async def _ask(client: httpx.AsyncClient, user: str) -> tuple[float, float] | None:
+    """Seconds to the first word and to the end of the answer, or None if it failed."""
+    start = time.perf_counter()
+    first = None
+    # A question of its own, or the search cache would answer.
+    body = {"question": f"Pytanie {uuid.uuid4()}", "agent": False}
+    try:
+        async with client.stream("POST", "/api/chat", json=body, headers=_auth(user)) as response:
+            async for line in response.aiter_lines():
+                if line == "event: delta" and first is None:
+                    first = time.perf_counter() - start
+                if line == "event: done" and first is not None:
+                    return first, time.perf_counter() - start
+    except httpx.HTTPError:
+        pass
+    return None
+
+
+def _auth(user: str) -> dict:
+    from app.auth import issue_session
+
+    return {"Authorization": f"Bearer {issue_session({'sub': user, 'email': user})}"}
+
+
+async def _person(client: httpx.AsyncClient, user: str, delay: float) -> list:
+    await asyncio.sleep(delay)
+    return [await _ask(client, user) for _ in range(3)]
+
+
+async def _browse(client: httpx.AsyncClient, seconds: list[float]) -> None:
+    """Somebody opening the document list while the others chat."""
+    headers = _auth("browser")
+    while True:
+        start = time.perf_counter()
+        (await client.get("/api/documents", headers=headers)).raise_for_status()
+        seconds.append(time.perf_counter() - start)
+        await asyncio.sleep(0.2)
+
+
+def _p95(values: list[float]) -> float:
+    return statistics.quantiles(values, n=20)[-1] if len(values) > 1 else values[0]
+
+
+async def main(url: str, levels: list[int]) -> None:
+    print(f"Fastest possible: first word {FASTEST_FIRST_TOKEN_S:.2f} s, ", end="")
+    print(f"answer {FASTEST_ANSWER_S:.2f} s\n")
+    print("| people | failed | first word p50 / p95 | answer p50 / p95 | document list p95 |")
+    print("|---|---|---|---|---|")
+    limits = httpx.Limits(max_connections=None)
+    async with httpx.AsyncClient(base_url=url, timeout=60, limits=limits) as client:
+        await _ask(client, "warm-up")
+        for people in levels:
+            listing: list[float] = []
+            browsing = asyncio.create_task(_browse(client, listing))
+            # Spread over one answer: people do not all press Enter in the same millisecond.
+            answers = await asyncio.gather(
+                *(
+                    _person(client, f"u{people}-{i}", i / people * FASTEST_ANSWER_S)
+                    for i in range(people)
+                )
+            )
+            browsing.cancel()
+            done = [a for person in answers for a in person if a]
+            failed = people * 3 - len(done)
+            if not done:
+                print(f"| {people} | {failed} of {people * 3} | - | - | - |", flush=True)
+                continue
+            first, total = zip(*done, strict=True)
+            print(
+                f"| {people} | {failed} of {people * 3} "
+                f"| {statistics.median(first):.2f} / {_p95(first):.2f} s "
+                f"| {statistics.median(total):.2f} / {_p95(total):.2f} s "
+                f"| {_p95(listing):.2f} s |",
+                flush=True,
+            )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--url", default="http://backend:8000")
+    parser.add_argument("people", nargs="*", type=int, default=[1, 20, 40, 80])
+    args = parser.parse_args()
+    asyncio.run(main(args.url, args.people))
