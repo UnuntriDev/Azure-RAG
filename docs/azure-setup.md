@@ -93,7 +93,8 @@ echo "$CONN"
 
 ## 4. Optional services (auth, cache, telemetry)
 
-The app runs without these: sign-in, cache, queue and telemetry are then off.
+The app runs without these. Docker Compose already includes Redis and ignores `REDIS_URL` from
+`.env`, so the Redis step below is only for hosting outside Compose.
 
 **Google OAuth** (not an Azure resource → [Google Cloud Console](https://console.cloud.google.com)):
 APIs & Services → Credentials → Create OAuth client ID → *Web application*. Add your frontend
@@ -109,7 +110,7 @@ echo "rediss://:$KEY@$REDIS.redis.cache.windows.net:6380"   # TLS port 6380
 ```
 → `REDIS_URL`.
 
-**Application Insights** (OpenTelemetry traces):
+**Application Insights** (HTTP request telemetry from the API; the worker is not covered):
 ```bash
 az extension add -n application-insights
 APPI=rag-appi-$RANDOM

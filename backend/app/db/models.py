@@ -122,7 +122,7 @@ class QueryLog(Base):
 
 
 class Trace(Base):
-    """Per-request trace; spans is an ordered timeline of sub-calls with durations."""
+    """Trace of one completed chat answer; spans is an ordered timeline of timed sub-calls."""
 
     __tablename__ = "traces"
 

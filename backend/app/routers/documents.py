@@ -40,7 +40,8 @@ from app.worker import enqueue_ingestion
 router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=auth_deps())
 
 
-# Nothing updates a job for this long unless the process running it died.
+# A job untouched for this long is treated as dead, so its document may be deleted. A job still
+# waiting in a busy queue matches too.
 STALE_INGESTION = timedelta(minutes=30)
 
 

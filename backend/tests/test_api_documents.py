@@ -33,7 +33,6 @@ async def _insert_doc(
     return doc
 
 
-@pytest.mark.asyncio
 async def test_list_documents_empty(client: AsyncClient):
     resp = await client.get("/api/documents")
     assert resp.status_code == 200
@@ -42,7 +41,6 @@ async def test_list_documents_empty(client: AsyncClient):
     assert body["next_cursor"] is None
 
 
-@pytest.mark.asyncio
 async def test_list_documents_with_data(client: AsyncClient, db_session: AsyncSession):
     await _insert_doc(db_session, filename="a.pdf")
     await _insert_doc(db_session, filename="b.pdf")
@@ -54,7 +52,6 @@ async def test_list_documents_with_data(client: AsyncClient, db_session: AsyncSe
     assert filenames == {"a.pdf", "b.pdf"}
 
 
-@pytest.mark.asyncio
 async def test_get_document(client: AsyncClient, db_session: AsyncSession):
     doc = await _insert_doc(db_session)
     resp = await client.get(f"/api/documents/{doc.id}")
@@ -62,14 +59,12 @@ async def test_get_document(client: AsyncClient, db_session: AsyncSession):
     assert resp.json()["filename"] == "test.pdf"
 
 
-@pytest.mark.asyncio
 async def test_get_document_not_found(client: AsyncClient):
     fake_id = uuid.uuid4()
     resp = await client.get(f"/api/documents/{fake_id}")
     assert resp.status_code == 404
 
 
-@pytest.mark.asyncio
 async def test_delete_document_indexed(client: AsyncClient, db_session: AsyncSession):
     doc = await _insert_doc(db_session, status="indexed")
     resp = await client.delete(f"/api/documents/{doc.id}")
@@ -79,27 +74,23 @@ async def test_delete_document_indexed(client: AsyncClient, db_session: AsyncSes
     assert resp2.status_code == 404
 
 
-@pytest.mark.asyncio
 async def test_delete_document_processing_blocked(client: AsyncClient, db_session: AsyncSession):
     doc = await _insert_doc(db_session, status="processing")
     resp = await client.delete(f"/api/documents/{doc.id}")
     assert resp.status_code == 409
 
 
-@pytest.mark.asyncio
 async def test_delete_document_pending_blocked(client: AsyncClient, db_session: AsyncSession):
     doc = await _insert_doc(db_session, status="pending")
     resp = await client.delete(f"/api/documents/{doc.id}")
     assert resp.status_code == 409
 
 
-@pytest.mark.asyncio
 async def test_delete_document_not_found(client: AsyncClient):
     resp = await client.delete(f"/api/documents/{uuid.uuid4()}")
     assert resp.status_code == 404
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("age_minutes", "expected"), [(5, 409), (60, 204)])
 async def test_only_an_abandoned_ingestion_can_be_deleted(
     client: AsyncClient, db_session: AsyncSession, age_minutes: int, expected: int

@@ -1,4 +1,5 @@
-"""Per-request tracing: collects spans and persists them to the traces table."""
+"""Tracing of chat requests: collects spans and persists them to the traces table once the answer
+is complete."""
 
 import time
 

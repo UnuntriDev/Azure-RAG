@@ -14,7 +14,7 @@ class Source(BaseModel):
     document_id: uuid.UUID
     filename: str
     page: int
-    location: str  # citation label (PDF "s. 5" / Excel "arkusz X, w. 10–60" / Word "sekcja: …")
+    location: str  # citation label (PDF "s. 5" / Excel "arkusz X, w. 2–51" / Word "sekcja: …")
     chunk_index: int
     score: float
     content: str

@@ -2,7 +2,8 @@
 
 Index schema:
   id (key) | document_id (filterable) | user_id (filterable, owner) | filename (filterable)
-  | page int32 (filterable) | chunk_index int32 | content (searchable, BM25)
+  | page int32 (filterable) | location (citation label) | chunk_index int32
+  | content (searchable, BM25)
   | embedding 1536-dim hnsw/cosine
 """
 
@@ -119,7 +120,8 @@ async def upload_chunks(search_client: SearchClient, documents: list[dict]) -> N
 async def fetch_document_chunks(
     search_client: SearchClient, document_id: str, limit: int = 50
 ) -> list[dict]:
-    """Return a single document's chunks ordered by chunk_index (for whole-doc analysis)."""
+    """Return up to `limit` of a document's chunks, sorted by chunk_index. The search itself is
+    unordered, so for a longer document these are not necessarily its first chunks."""
     results = await search_client.search(
         search_text="*",
         filter=f"document_id eq '{document_id}'",

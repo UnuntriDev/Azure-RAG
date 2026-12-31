@@ -55,6 +55,7 @@ flowchart TB
     Worker --> Search
     Retrieval --> Emb
     Retrieval --> Search
+    Retrieval -->|cache| Redis
     Agent --> ChatLLM
     Generation --> ChatLLM
 
@@ -69,7 +70,9 @@ flowchart TB
   if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. A job stays recorded in
   Redis until it is done, so a restarted worker finishes what it was doing. The document row
   drives state: `pending → processing → indexed | failed`.
-- Delete removes a document from **all three** stores (Postgres row, Blob original, AI Search chunks).
+- Delete removes the document row, the Blob original and its AI Search chunks. Fragments already
+  quoted in saved answers and query logs stay. Deleting a conversation removes its messages, but
+  not the query logs or traces of its questions.
 
 ## Getting started
 
@@ -124,8 +127,8 @@ docker compose up --build
 
 Migrations run on start. Upload a document and ask a question.
 
-> **Port conflict?** `BACKEND_PORT=8002 docker compose up --build` moves the backend and points the
-> frontend at it.
+> **Port conflict?** Set `BACKEND_PORT` or `FRONTEND_PORT` in `.env`. With another frontend port also
+> set `CORS_ORIGINS=http://localhost:<port>`. Postgres (5432) and Redis (6379) use fixed ports.
 
 ### Frontend hot-reload (optional)
 
@@ -161,10 +164,12 @@ cursor-paginated: `{items: [...], next_cursor}` (pass `?cursor=` for the next pa
 | POST   | `/api/auth/login`            | exchange Google ID token → HttpOnly session cookie |
 | POST   | `/api/auth/logout`           | clear the session cookie |
 | GET    | `/api/auth/me`               | current user (from cookie) |
-| GET    | `/api/health` · `/api/ready` | liveness · readiness |
+| GET    | `/api/health` · `/api/ready` | liveness · Postgres and Redis status (always HTTP 200, read `status`) |
 
-When `GOOGLE_CLIENT_ID` is set, every `/api/*` route (except auth + health) requires a valid
-session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_token>` (curl/Postman).
+When `GOOGLE_CLIENT_ID` is set, every `/api/*` route (except `/api/auth/*`, `/api/health` and
+`/api/ready`) requires a valid session - sent as an HttpOnly cookie (browser) or
+`Authorization: Bearer <id_token>` (curl/Postman). The interactive API docs at
+http://localhost:8000/docs are public.
 
 ## Environment variables
 
@@ -190,12 +195,18 @@ session - sent as an HttpOnly cookie (browser) or `Authorization: Bearer <id_tok
 Optional, off by default. Set `GOOGLE_CLIENT_ID` (backend) + `NEXT_PUBLIC_GOOGLE_CLIENT_ID`
 (frontend, same value) to require Google sign-in. The session is a verified Google ID token
 stored in an **HttpOnly cookie** (`SameSite`/`Secure` configurable), so scripts cannot read it after
-sign-in. It lasts one hour, then you sign in again. Because auth uses cookies, `CORS_ORIGINS` must list exact frontend
-origins (`*` is rejected by browsers with credentials), and a cross-domain frontend/API needs
-`COOKIE_SAMESITE=none` + `COOKIE_SECURE=true`.
+sign-in. It lasts one hour, then you sign in again. Any Google account can sign in: there is no
+allow-list, so restrict access before using real data.
+
+`CORS_ORIGINS` must list exact frontend origins. Never use `*`: the server would then accept
+credentialed requests from any website. A frontend and API on different sites need
+`COOKIE_SAMESITE=none` + `COOKIE_SECURE=true`, and browsers that block third-party cookies (Safari)
+still drop that cookie. Host both under one domain (`app.example.com`, `api.example.com`) to avoid it.
 
 With sign-in on, every search is limited to the caller's own documents. Files indexed before this
 rule existed, or while sign-in was off, have no owner in the search index: upload them again.
+Documents, conversations and traces created while sign-in was off have no owner either, and any
+signed-in user who knows their ID can open or delete them.
 
 ## Adding your first document
 
@@ -203,18 +214,19 @@ Supported formats: **PDF, Word (.docx), Excel (.xlsx), CSV**. Legacy binary `.do
 rejected with a clear message (save as `.docx`/`.xlsx`).
 
 1. Open http://localhost:3000
-2. Attach a file with the `+` button. Its status changes from `pending` to `processing` and `indexed`.
+2. Attach a file with the `+` button. The Dokumenty page shows its status: *Oczekuje*,
+   *Przetwarzanie*, *Zaindeksowany*.
 3. Ask a question. The chat shows citations as numbers that open the source fragment with its score.
-   Questions outside the documents return *"Nie znalazłem tej informacji w dokumentach."* ("I couldn't
-   find this information in the documents").
+   The model is instructed to answer *"Nie znalazłem tej informacji w dokumentach."* ("I couldn't
+   find this information in the documents") when the documents do not contain the answer.
 
 The API returns citations as text, with a Polish label that depends on the format:
 
 | Format | Citation |
 |--------|----------|
 | PDF    | `[file.pdf, s. 7]` (page) |
-| Excel  | `[data.xlsx, arkusz Sales, w. 10–60]` (sheet, rows) |
-| CSV    | `[data.csv, wiersze 10–60]` (rows) |
+| Excel  | `[data.xlsx, arkusz Sales, w. 2–51]` (sheet, rows) |
+| CSV    | `[data.csv, wiersze 2–51]` (rows) |
 | Word   | `[note.docx, sekcja: Intro]` or `[note.docx, tabela 1]` (section, table) |
 
 ## Project structure
@@ -266,9 +278,10 @@ Works locally:
 
 - Ingestion of PDF, Word, Excel and CSV, and hybrid search with citations.
 - Streaming chat with saved conversations, optionally limited to attached files.
-- Agent with `search_documents`, `compare_documents` and `calculator`.
+- Agent with `search_documents`, `compare_documents` (two searches side by side) and `calculator`.
 - Google sign-in, per-IP rate limits, Redis cache and ingestion queue.
-- Request timeline of each answer, hidden until `NEXT_PUBLIC_SHOW_TRACES=true`.
+- Request timeline of each completed chat answer. Its menu link is hidden until
+  `NEXT_PUBLIC_SHOW_TRACES=true`.
 
 Not done yet:
 
@@ -277,3 +290,10 @@ Not done yet:
 - Conversations, documents and traces past the first 50 are only reachable through the API.
 - Document analysis reads at most 30 fragments, so it covers only part of a long file.
 - The frontend has no automated tests.
+- Rate limits are counted per client IP in each backend process, so they are not shared between
+  replicas, and behind a proxy all users share one limit unless `FORWARDED_ALLOW_IPS` is set.
+- Only one ingestion worker can run: a second one takes over jobs the first is still processing.
+- Scanned PDFs fail, because there is no OCR. The first row of an Excel or CSV file is always
+  treated as the header.
+- Citations are written by the model and not verified. When a cited location matches no source,
+  the link opens the first fragment of the same file.

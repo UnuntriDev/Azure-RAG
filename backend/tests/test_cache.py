@@ -2,12 +2,9 @@
 
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
 from app.services.cache import invalidate_search_cache
 
 
-@pytest.mark.asyncio
 async def test_invalidate_no_redis():
     """No-op when Redis not configured."""
     with patch("app.services.cache._client", None):
@@ -15,7 +12,6 @@ async def test_invalidate_no_redis():
         assert result == 0
 
 
-@pytest.mark.asyncio
 async def test_invalidate_deletes_search_keys():
     """Deletes all search:* keys and returns count."""
     mock_client = AsyncMock()
@@ -33,7 +29,6 @@ async def test_invalidate_deletes_search_keys():
         mock_client.delete.assert_called_once_with("search:abc123", "search:def456")
 
 
-@pytest.mark.asyncio
 async def test_invalidate_no_keys():
     """Returns 0 when no search keys exist."""
     mock_client = AsyncMock()
@@ -49,7 +44,6 @@ async def test_invalidate_no_keys():
         assert result == 0
 
 
-@pytest.mark.asyncio
 async def test_invalidate_redis_error():
     """Returns 0 on Redis error (silent failure)."""
     mock_client = AsyncMock()

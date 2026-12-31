@@ -29,7 +29,6 @@ async def traces_for_two_users(db_session: AsyncSession) -> dict[str, list[uuid.
     return ids
 
 
-@pytest.mark.asyncio
 async def test_list_traces_no_auth_returns_all(
     client: AsyncClient,
     traces_for_two_users: dict,
@@ -41,7 +40,6 @@ async def test_list_traces_no_auth_returns_all(
     assert len(data) == 3
 
 
-@pytest.mark.asyncio
 async def test_list_traces_filtered_by_user(
     client: AsyncClient,
     traces_for_two_users: dict,
@@ -60,7 +58,6 @@ async def test_list_traces_filtered_by_user(
         del client._transport.app.dependency_overrides[get_current_user]
 
 
-@pytest.mark.asyncio
 async def test_get_trace_own(
     client: AsyncClient,
     traces_for_two_users: dict,
@@ -75,7 +72,6 @@ async def test_get_trace_own(
     assert resp.json()["id"] == str(trace_id)
 
 
-@pytest.mark.asyncio
 async def test_get_trace_other_user_returns_404(
     client: AsyncClient,
     traces_for_two_users: dict,
@@ -92,7 +88,6 @@ async def test_get_trace_other_user_returns_404(
         del client._transport.app.dependency_overrides[get_current_user]
 
 
-@pytest.mark.asyncio
 async def test_trace_read_schema_includes_user_id(
     client: AsyncClient,
     traces_for_two_users: dict,

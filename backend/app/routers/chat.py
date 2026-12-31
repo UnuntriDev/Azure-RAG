@@ -50,13 +50,12 @@ MAX_HISTORY_TURNS = 10
 MAX_HISTORY_TOKENS = 3000
 
 
-def _sse(event: str, data: dict | list | str) -> str:
-    payload = json.dumps(data, ensure_ascii=False) if not isinstance(data, str) else data
-    return f"event: {event}\ndata: {payload}\n\n"
+def _sse(event: str, data: dict | list) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 def _history_from_messages(messages: list[Message]) -> list[dict]:
-    """Convert DB messages into OpenAI format, newest first, capped by token budget."""
+    """Convert DB messages into OpenAI format: the newest that fit the budget, oldest first."""
     history: list[dict] = []
     total = 0
     for m in reversed(messages[-(MAX_HISTORY_TURNS * 2) :]):

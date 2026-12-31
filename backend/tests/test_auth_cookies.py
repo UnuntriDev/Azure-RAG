@@ -59,7 +59,6 @@ def _mock_verify(token, transport, audience):
 
 
 class TestLoginEndpoint:
-    @pytest.mark.asyncio
     async def test_login_sets_cookie_and_returns_user(self, auth_client: AsyncClient):
         with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
             resp = await auth_client.post(
@@ -76,7 +75,6 @@ class TestLoginEndpoint:
         assert SESSION_COOKIE in cookies
         assert cookies[SESSION_COOKIE] == "valid-google-token"
 
-    @pytest.mark.asyncio
     async def test_login_rejects_invalid_token(self, auth_client: AsyncClient):
         with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
             resp = await auth_client.post(
@@ -87,7 +85,6 @@ class TestLoginEndpoint:
 
 
 class TestLogoutEndpoint:
-    @pytest.mark.asyncio
     async def test_logout_clears_cookie(self, auth_client: AsyncClient):
         resp = await auth_client.post("/api/auth/logout")
         assert resp.status_code == 204
@@ -96,7 +93,6 @@ class TestLogoutEndpoint:
 
 
 class TestMeEndpoint:
-    @pytest.mark.asyncio
     async def test_me_returns_user_with_valid_cookie(self, auth_client: AsyncClient):
         with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
             auth_client.cookies.set(SESSION_COOKIE, "valid-google-token")
@@ -104,26 +100,22 @@ class TestMeEndpoint:
         assert resp.status_code == 200
         assert resp.json()["sub"] == "google-uid-123"
 
-    @pytest.mark.asyncio
     async def test_me_returns_401_without_cookie(self, auth_client: AsyncClient):
         resp = await auth_client.get("/api/auth/me")
         assert resp.status_code == 401
 
 
 class TestCookieAuth:
-    @pytest.mark.asyncio
     async def test_request_with_cookie_is_authorized(self, auth_client: AsyncClient):
         with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
             auth_client.cookies.set(SESSION_COOKIE, "valid-google-token")
             resp = await auth_client.get("/api/documents")
         assert resp.status_code == 200
 
-    @pytest.mark.asyncio
     async def test_request_without_credentials_returns_401(self, auth_client: AsyncClient):
         resp = await auth_client.get("/api/documents")
         assert resp.status_code == 401
 
-    @pytest.mark.asyncio
     async def test_bearer_fallback_still_works(self, auth_client: AsyncClient):
         with patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify):
             resp = await auth_client.get(

@@ -47,7 +47,7 @@ export function SourcesList({ sources, highlightedIndex }: Props) {
     <Collapsible open={outerOpen} onOpenChange={setOuterOpen} className="rounded-md border">
       <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm font-medium text-muted-foreground hover:bg-muted/50">
         <span>Źródła ({sources.length})</span>
-        <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+        <ChevronDown className="size-4 transition-transform group-data-[panel-open]:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent className="space-y-2 px-3 pb-3">
         {sources.map((s, i) => {
@@ -77,7 +77,7 @@ export function SourcesList({ sources, highlightedIndex }: Props) {
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
                     <Badge variant="secondary">score {s.score.toFixed(3)}</Badge>
-                    <ChevronDown className="size-4 transition-transform group-data-[state=open]:rotate-180" />
+                    <ChevronDown className="size-4 transition-transform group-data-[panel-open]:rotate-180" />
                   </span>
                 </CollapsibleTrigger>
               </div>

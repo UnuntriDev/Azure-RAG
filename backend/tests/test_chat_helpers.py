@@ -19,10 +19,6 @@ class TestSse:
         result = _sse("delta", {"content": "żółć"})
         assert "żółć" in result
 
-    def test_string_data(self):
-        result = _sse("error", "plain string")
-        assert "data: plain string\n" in result
-
     def test_list_data(self):
         result = _sse("sources", [{"a": 1}])
         data = json.loads(result.split("data: ")[1].strip())

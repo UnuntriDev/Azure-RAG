@@ -10,7 +10,7 @@ ANALYSIS_SYSTEM_PROMPT = (
     "fragmentów. Nie dodawaj informacji spoza nich."
 )
 
-# First chunks carry the gist; capping prevents blowing the prompt window.
+# Capping prevents blowing the prompt window, so a long document is analysed only in part.
 _MAX_CHUNKS = 30
 
 

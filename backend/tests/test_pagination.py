@@ -54,7 +54,6 @@ class TestDocumentsPagination:
             await db.refresh(d)
         return docs
 
-    @pytest.mark.asyncio
     async def test_first_page_returns_next_cursor(
         self, client: AsyncClient, db_session: AsyncSession
     ):
@@ -65,7 +64,6 @@ class TestDocumentsPagination:
         assert len(body["items"]) == 3
         assert body["next_cursor"] is not None
 
-    @pytest.mark.asyncio
     async def test_second_page_via_cursor(self, client: AsyncClient, db_session: AsyncSession):
         await self._insert_docs(db_session, 5)
         resp1 = await client.get("/api/documents?limit=3")
@@ -76,7 +74,6 @@ class TestDocumentsPagination:
         assert len(body2["items"]) == 2
         assert body2["next_cursor"] is None
 
-    @pytest.mark.asyncio
     async def test_no_overlap_between_pages(self, client: AsyncClient, db_session: AsyncSession):
         await self._insert_docs(db_session, 7)
         resp1 = await client.get("/api/documents?limit=4")
@@ -89,7 +86,6 @@ class TestDocumentsPagination:
         assert page1_ids.isdisjoint(page2_ids)
         assert len(page1_ids) + len(page2_ids) == 7
 
-    @pytest.mark.asyncio
     async def test_last_page_no_cursor(self, client: AsyncClient, db_session: AsyncSession):
         await self._insert_docs(db_session, 2)
         resp = await client.get("/api/documents?limit=10")

@@ -27,14 +27,15 @@ NEXT_PUBLIC_SHOW_TRACES=false
 | `/`          | Chat and file upload, in agent or classic RAG mode |
 | `/documents` | Document status, analysis and deletion |
 | `/historia`  | Conversation history |
-| `/slady`     | Timeline of each request (needs `NEXT_PUBLIC_SHOW_TRACES`) |
-| `/settings`  | Default chat mode |
+| `/slady`     | Timeline of each completed chat answer (menu link needs `NEXT_PUBLIC_SHOW_TRACES`) |
+| `/settings`  | Default chat mode and account (linked from the user menu when sign-in is on) |
 
 ## Structure
 
 - `app/`: pages and `providers.tsx` (React Query, session)
 - `components/`: feature components, with shadcn primitives in `components/ui/`
-- `lib/api.ts`: all calls to the backend, including the chat stream
+- `lib/api.ts`: documents, chat and trace calls, including the chat stream
+- `lib/auth.ts`: Google sign-in calls
 - `lib/useChatStream.ts`: messages of the open conversation and the answer being streamed
 - `types/api.ts`: types matching the backend's Pydantic schemas
 

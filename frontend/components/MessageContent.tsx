@@ -7,7 +7,7 @@ import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 import type { Source } from "@/types/api";
 import type { ComponentPropsWithoutRef } from "react";
 
-// Matches [1], [2, 3], [plik.pdf, s. 1], [doc.xlsx, chunk 3] etc.
+// Matches [1], [2, 3], [plik.pdf, s. 1], [dane.xlsx, arkusz X, w. 2–51] etc.
 const CITATION_RE = /\s*\[(?:\d+(?:,\s*\d+)*|[^\]]*\.[a-zA-Z]{2,5}[^\]]*)\]/g;
 
 function findSourceIndex(inner: string, sources: Source[]): number {
