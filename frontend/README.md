@@ -18,6 +18,8 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 NEXT_PUBLIC_GOOGLE_CLIENT_ID=
 # Shows the Traces tab.
 NEXT_PUBLIC_SHOW_TRACES=false
+# largest upload in MB the chat accepts; keep equal to the backend's MAX_UPLOAD_MB (default 50)
+NEXT_PUBLIC_MAX_UPLOAD_MB=50
 ```
 
 ## Pages
@@ -27,7 +29,7 @@ NEXT_PUBLIC_SHOW_TRACES=false
 | `/`          | Chat and file upload, in agent or classic RAG mode |
 | `/documents` | Document status, analysis and deletion |
 | `/historia`  | Conversation history |
-| `/slady`     | Timeline of each completed chat answer (menu link needs `NEXT_PUBLIC_SHOW_TRACES`) |
+| `/slady`     | Timeline of each chat answer, also one interrupted after some text was produced (menu link needs `NEXT_PUBLIC_SHOW_TRACES`) |
 | `/settings`  | Default chat mode and account (linked from the user menu when sign-in is on) |
 
 ## Structure
@@ -43,6 +45,6 @@ NEXT_PUBLIC_SHOW_TRACES=false
 
 ```bash
 npm run lint
-npm test               # citation matching, Node.js 24+
+npm test               # citation matching and the answer stream, Node.js 24+
 npm run build          # also type-checks
 ```
