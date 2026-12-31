@@ -7,12 +7,12 @@
  * The session is an HttpOnly cookie set by the backend, so scripts cannot read it.
  */
 
+import { API_URL, request } from "@/lib/api";
+
 const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
 
 export const AUTH_ENABLED = Boolean(clientId);
 export const googleClientId = clientId;
-
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export interface UserInfo {
   sub: string;
@@ -21,17 +21,11 @@ export interface UserInfo {
   picture: string;
 }
 
-export async function loginWithGoogle(idToken: string): Promise<UserInfo> {
-  const res = await fetch(`${API_URL}/api/auth/login`, {
+export function loginWithGoogle(idToken: string): Promise<UserInfo> {
+  return request("/api/auth/login", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
     body: JSON.stringify({ id_token: idToken }),
   });
-  if (!res.ok) {
-    throw new Error("Login failed");
-  }
-  return (await res.json()) as UserInfo;
 }
 
 export async function logoutSession(): Promise<void> {

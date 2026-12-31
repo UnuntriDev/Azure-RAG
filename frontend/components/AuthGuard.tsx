@@ -6,6 +6,7 @@ import Image from "next/image";
 import { toast } from "sonner";
 
 import { useAuthContext } from "@/app/providers";
+import { ApiError } from "@/lib/api";
 import { AUTH_ENABLED } from "@/lib/auth";
 
 /**
@@ -35,7 +36,13 @@ function AuthGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const loginFailed = () => toast.error("Nie udało się zalogować. Spróbuj ponownie.");
+  // Only a refusal comes with a reason for the user; a network or server fault does not.
+  const loginFailed = (error?: unknown) =>
+    toast.error(
+      error instanceof ApiError && error.status < 500
+        ? error.message
+        : "Nie udało się zalogować. Spróbuj ponownie.",
+    );
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-8 px-4">
@@ -66,7 +73,7 @@ function AuthGate({ children }: { children: React.ReactNode }) {
         onSuccess={(response) => {
           if (response.credential) login(response.credential).catch(loginFailed);
         }}
-        onError={loginFailed}
+        onError={() => loginFailed()}
         theme="filled_black"
         shape="pill"
         text="signin_with"
