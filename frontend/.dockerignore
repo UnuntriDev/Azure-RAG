@@ -5,3 +5,5 @@ out/
 .env.*
 .git/
 .gitignore
+e2e/.site/
+test-results/

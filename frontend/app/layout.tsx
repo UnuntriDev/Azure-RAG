@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import { Suspense } from "react";
+
 import "./globals.css";
 import { AuthGuard } from "@/components/AuthGuard";
 import { Header } from "@/components/Header";
@@ -35,7 +37,11 @@ export default function RootLayout({
         <Providers>
           <AuthGuard>
             <Header />
-            <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">{children}</main>
+            <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
+              {/* Without it, a page script that loads late suspends hydration of the whole document,
+                  and React then loses its place in the HTML and renders everything again (#418). */}
+              <Suspense>{children}</Suspense>
+            </main>
           </AuthGuard>
         </Providers>
         <Toaster richColors position="top-center" />
