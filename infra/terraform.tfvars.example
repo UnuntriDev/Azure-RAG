@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars (gitignored) and fill in. Secrets do not go here: pass them as
+# TF_VAR_* environment variables, see README.md.
+
+resource_group_name = "<your-resource-group>"
+
+azure_openai_endpoint = "https://<your-openai>.openai.azure.com/"
+azure_search_endpoint = "https://<your-search>.search.windows.net"
+
+google_client_id = "<id>.apps.googleusercontent.com"
+
+# Set after the first image is pushed (README.md, step 2).
+backend_image = "<registry>.azurecr.io/azure-rag-backend:latest"

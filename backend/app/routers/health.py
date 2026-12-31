@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,8 +16,9 @@ async def health() -> HealthResponse:
 
 
 @router.get("/ready", response_model=ReadinessResponse, status_code=200)
-async def readiness(db: AsyncSession = Depends(get_db)) -> ReadinessResponse:
-    """Reports whether PostgreSQL and Redis are reachable."""
+async def readiness(response: Response, db: AsyncSession = Depends(get_db)) -> ReadinessResponse:
+    """Readiness probe: 503 while PostgreSQL is unreachable. Redis is optional, so it never fails
+    the probe."""
     pg_status = "ok"
     redis_status = "ok"
 
@@ -25,6 +26,7 @@ async def readiness(db: AsyncSession = Depends(get_db)) -> ReadinessResponse:
         await db.execute(text("SELECT 1"))
     except Exception:
         pg_status = "unavailable"
+        response.status_code = 503
 
     if cache._client is not None:
         try:

@@ -93,22 +93,16 @@ echo "$CONN"
 
 ## 4. Optional services (auth, cache, telemetry)
 
-The app runs without these. Docker Compose already includes Redis and ignores `REDIS_URL` from
-`.env`, so the Redis step below is only for hosting outside Compose.
+The app runs without these.
 
 **Google OAuth** (not an Azure resource → [Google Cloud Console](https://console.cloud.google.com)):
 APIs & Services → Credentials → Create OAuth client ID → *Web application*. Add your frontend
 origin (`http://localhost:3000` for dev) under *Authorized JavaScript origins*. Copy the client ID.
 → `GOOGLE_CLIENT_ID` (backend) **and** `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (frontend), with the same value.
 
-**Redis** (caching + ingestion queue), as Azure Cache for Redis:
-```bash
-REDIS=rag-redis-$RANDOM
-az redis create -n $REDIS -g $RG -l $LOC --sku Basic --vm-size c0
-KEY=$(az redis list-keys -n $REDIS -g $RG --query primaryKey -o tsv)
-echo "rediss://:$KEY@$REDIS.redis.cache.windows.net:6380"   # TLS port 6380
-```
-→ `REDIS_URL`.
+**Redis** (caching + ingestion queue): nothing to create by hand. Docker Compose includes Redis and
+sets `REDIS_URL` itself, and the Terraform in `infra/` creates Azure Managed Redis for the hosted
+app.
 
 **Application Insights** (HTTP request telemetry from the API; the worker is not covered):
 ```bash

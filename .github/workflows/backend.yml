@@ -1,7 +1,7 @@
 name: Deploy backend
 
 # Required: Secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-#           Variables: AZURE_RESOURCE_GROUP, ACR_NAME, BACKEND_APP_NAME
+#           Variables: AZURE_RESOURCE_GROUP, ACR_NAME, BACKEND_APP_NAME, WORKER_APP_NAME
 
 on:
   push:
@@ -38,9 +38,12 @@ jobs:
             --image "azure-rag-backend:latest" \
             ./backend
 
-      - name: Deploy to Container App
+      # The worker runs the same image, so both roll forward together.
+      - name: Deploy to Container Apps
         run: |
-          az containerapp update \
-            --name "${{ vars.BACKEND_APP_NAME }}" \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --image "${{ vars.ACR_NAME }}.azurecr.io/azure-rag-backend:${{ github.sha }}"
+          for app in "${{ vars.BACKEND_APP_NAME }}" "${{ vars.WORKER_APP_NAME }}"; do
+            az containerapp update \
+              --name "$app" \
+              --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+              --image "${{ vars.ACR_NAME }}.azurecr.io/azure-rag-backend:${{ github.sha }}"
+          done

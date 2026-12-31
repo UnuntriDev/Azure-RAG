@@ -3,8 +3,8 @@
 Upload documents (PDF, Word, Excel, CSV), ask questions, get answers grounded in your files
 **with citations** that point to the page, spreadsheet rows or section. The interface and the answers
 are in Polish. Answers stream token by token, and a LangGraph agent decides when to search, compare
-documents or calculate. It runs locally with Docker Compose. The Azure hosting is described in Bicep but has not
-been deployed.
+documents or calculate. It runs locally with Docker Compose. The Azure hosting is described in
+Terraform but has not been deployed.
 
 **Stack:** FastAPI + Postgres 16 (metadata) · Azure AI Search (hybrid BM25+vector) · Azure OpenAI
 (`gpt-4o-mini` or another chat deployment, `text-embedding-3-small` for embeddings) · Azure Blob ·
@@ -164,7 +164,7 @@ cursor-paginated: `{items: [...], next_cursor}` (pass `?cursor=` for the next pa
 | POST   | `/api/auth/login`            | exchange Google ID token → HttpOnly session cookie |
 | POST   | `/api/auth/logout`           | clear the session cookie |
 | GET    | `/api/auth/me`               | current user (from cookie) |
-| GET    | `/api/health` · `/api/ready` | liveness · Postgres and Redis status (always HTTP 200, read `status`) |
+| GET    | `/api/health` · `/api/ready` | liveness · readiness (503 while Postgres is unreachable) |
 
 When `GOOGLE_CLIENT_ID` is set, every `/api/*` route (except `/api/auth/*`, `/api/health` and
 `/api/ready`) requires a valid session - sent as an HttpOnly cookie (browser) or
@@ -236,8 +236,8 @@ azure-rag/
 ├── backend/            # FastAPI: routers, services (ingestion/retrieval/generation/agent/storage),
 │                       #   auth, worker (Redis queue), db, alembic, tests
 ├── frontend/           # Next.js 15 App Router: app/, components/, lib/api.ts, types/api.ts
-├── infra/              # Bicep IaC (Container App, Postgres, Static Web App, Key Vault) - see infra/README.md
-├── .github/workflows/  # CI (ruff, black, pytest, eslint, build) and Azure deploy workflows
+├── infra/              # Terraform (Container Apps, Postgres, Redis, Key Vault, Static Web App) - see infra/README.md
+├── .github/workflows/  # CI (ruff, black, pytest, eslint, build, terraform) and Azure deploy workflows
 ├── docs/azure-setup.md # az CLI steps to provision the Azure resources
 └── docker-compose.yml  # Postgres + Redis + backend + worker + frontend
 ```
@@ -285,8 +285,8 @@ Works locally:
 
 Not done yet:
 
-- The Bicep templates have never been deployed, and they do not set up sign-in, Redis, the worker or
-  telemetry. See `infra/README.md`.
+- The Terraform configuration has never been applied to a real subscription, and it does not set up
+  telemetry or private networking. See `infra/README.md`.
 - Conversations, documents and traces past the first 50 are only reachable through the API.
 - Document analysis reads at most 30 fragments, so it covers only part of a long file.
 - The frontend has no automated tests.

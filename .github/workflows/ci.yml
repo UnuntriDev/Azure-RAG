@@ -40,3 +40,16 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build # also type-checks
+
+  infra:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+      - run: terraform test # plans against a mocked provider, no Azure account needed
