@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import Conversation, Message
+from app.db.models import Conversation, Message, QueryLog, Trace
 from app.routers import chat as chat_module
 from app.schemas.chat import ChatRequest
 
@@ -52,8 +52,9 @@ async def _start(db, tokens, conversation_id=None):
     return response.body_iterator
 
 
-def _token(text):
-    return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text))])
+def _token(text, finish_reason=None):
+    choice = SimpleNamespace(delta=SimpleNamespace(content=text), finish_reason=finish_reason)
+    return SimpleNamespace(choices=[choice])
 
 
 async def _tokens(*texts, then=None):
@@ -149,3 +150,58 @@ async def test_new_message_moves_the_conversation_up(sessions):
             assert (await check.get(Conversation, conv_id)).updated_at.year > 2020
         async for _ in stream:
             pass
+
+
+async def test_model_failure_keeps_the_part_already_shown(sessions):
+    fail = AsyncMock(side_effect=RuntimeError("quota"))
+    async with sessions() as db:
+        events = [e async for e in await _start(db, _tokens("Ala ", "ma", then=fail))]
+        await asyncio.gather(*chat_module._save_tasks)
+    assert _parse(events[-1])[0] == "error"
+    assert await _answers(sessions) == [("Ala ma", 1)]
+
+
+async def test_answer_cut_by_the_length_limit_says_so(sessions):
+    async def tokens():
+        yield _token("Ala")
+        yield _token(None, finish_reason="length")
+
+    async with sessions() as db:
+        events = [_parse(e) async for e in await _start(db, tokens())]
+    assert events[2] == ("delta", {"content": chat_module.CUT_OFF_NOTE})
+    assert await _answers(sessions) == [("Ala" + chat_module.CUT_OFF_NOTE, 1)]
+
+
+async def test_follow_up_question_is_searched_with_the_one_before(sessions):
+    async with sessions() as db:
+        conv = Conversation(title="Umowy")
+        db.add(conv)
+        await db.flush()
+        db.add(
+            Message(conversation_id=conv.id, role="user", content="Jaki jest czynsz w umowie A?")
+        )
+        db.add(Message(conversation_id=conv.id, role="assistant", content="2000 zł"))
+        await db.commit()
+        conv_id = conv.id
+    async with sessions() as db:
+        async for _ in await _start(db, _tokens("x"), conversation_id=conv_id):
+            pass
+    assert chat_module.hybrid_search.await_args.args[3] == "Jaki jest czynsz w umowie A?\nPytanie?"
+
+
+async def test_deleting_a_conversation_removes_its_logs_and_traces(sessions):
+    async with sessions() as db:
+        events = [_parse(e) async for e in await _start(db, _tokens("Ala"))]
+    conversation_id = events[0][1]["id"]
+    async with sessions() as db:
+        db.add(
+            QueryLog(
+                question="inna rozmowa", answer="a", sources=[], prompt_version="v1", latency_ms=1
+            )
+        )
+        await db.commit()
+        await chat_module.delete_conversation(
+            chat_module.uuid.UUID(conversation_id), db=db, user_id=None
+        )
+        assert [q.question for q in await db.scalars(select(QueryLog))] == ["inna rozmowa"]
+        assert list(await db.scalars(select(Trace))) == []

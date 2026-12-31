@@ -130,9 +130,17 @@ class TestParseCsv:
         segments = parse_csv(b"")
         assert segments == []
 
-    def test_header_only(self):
+    def test_single_row_is_data_not_a_header(self):
         segments = parse_csv(b"A,B,C\n")
-        assert segments == []
+        assert [(s.text, s.location) for s in segments] == [("A | B | C", "wiersze 1")]
+
+    def test_title_row_above_the_header_costs_no_columns(self):
+        segments = parse_csv(b"Raport 2024\nImie,Wiek\nAla,30\n")
+        assert segments[0].text == "Raport 2024: Imie | Wiek\nRaport 2024: Ala | 30"
+
+    def test_one_very_long_cell(self):
+        segments = parse_csv(b"Opis\n" + b"x" * 200_000 + b"\n")
+        assert len(segments[0].text) > 200_000
 
 
 # ── parse_pdf ──
@@ -290,3 +298,31 @@ def test_row_ranges_continue_across_windows():
         "arkusz Sheet, w. 2–51",
         "arkusz Sheet, w. 52–61",
     ]
+
+
+def test_merged_word_cell_is_read_once():
+    doc = DocxDocument()
+    table = doc.add_table(rows=1, cols=3)
+    table.cell(0, 0).merge(table.cell(0, 1)).text = "Suma"
+    table.cell(0, 2).text = "30"
+    buf = io.BytesIO()
+    doc.save(buf)
+    assert parse_document("t.docx", buf.getvalue())[0].text == "Suma | 30"
+
+
+def test_password_protected_pdf_is_named_as_such():
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    writer.encrypt("tajne")
+    buf = io.BytesIO()
+    writer.write(buf)
+    with pytest.raises(DocumentError, match="chroniony hasłem"):
+        parse_document("t.pdf", buf.getvalue())
+
+
+def test_damaged_file_gives_a_polish_message_without_internals():
+    with pytest.raises(DocumentError, match="Nie można odczytać pliku") as error:
+        parse_document("t.xlsx", b"PK\x03\x04 this is not a zip archive")
+    assert "zip" not in str(error.value).lower()

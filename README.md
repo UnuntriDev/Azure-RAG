@@ -69,12 +69,14 @@ flowchart TB
 - Ingestion runs on a **Redis queue** consumed by a worker process (`python -m app.worker`);
   if Redis is unavailable it falls back to a FastAPI **BackgroundTask**. A job stays recorded in
   Redis until it is done, so a restarted worker finishes what it was doing, and each running job
-  holds a lease, so a second worker does not redo it. The document row
-  drives state: `pending → processing → indexed | failed`.
+  holds a lease, so a second worker does not redo it. The worker tries again after a temporary
+  Azure failure (throttling, a timeout) and queues again a job that Redis has lost. The document
+  row drives state: `pending → processing → indexed | failed`.
 - Delete removes the document row, the Blob original and its AI Search chunks, and blanks the
   text of its fragments in saved answers and query logs. The file name and location stay as a
-  label, and so does the answer the model wrote. Deleting a conversation removes its messages, but
-  not the query logs or traces of its questions.
+  label, and so does the answer the model wrote. Deleting a conversation removes its messages
+  together with the query logs and traces of its questions. Query logs and traces are also
+  deleted by the worker once they are older than `LOG_RETENTION_DAYS`.
 
 ## Getting started
 
@@ -129,8 +131,9 @@ docker compose up --build
 
 Migrations run on start. Upload a document and ask a question.
 
-> **Port conflict?** Set `BACKEND_PORT` or `FRONTEND_PORT` in `.env`. With another frontend port also
-> set `CORS_ORIGINS=http://localhost:<port>`. Postgres (5432) and Redis (6379) use fixed ports.
+> **Port conflict?** Set `BACKEND_PORT` or `FRONTEND_PORT` in `.env`. The allowed origin follows
+> `FRONTEND_PORT`, unless `.env` sets its own `CORS_ORIGINS`. Postgres (5432) and Redis (6379) use
+> fixed ports, open to this machine only.
 
 ### Frontend hot-reload (optional)
 
@@ -166,7 +169,7 @@ cursor-paginated: `{items: [...], next_cursor}` (pass `?cursor=` for the next pa
 | POST   | `/api/auth/login`            | exchange Google ID token → HttpOnly session cookie |
 | POST   | `/api/auth/logout`           | clear the session cookie and refuse its token from then on |
 | GET    | `/api/auth/me`               | current user (from cookie) |
-| GET    | `/api/health` · `/api/ready` | liveness · readiness (503 while Postgres is unreachable) |
+| GET    | `/api/health` · `/api/ready` | liveness · readiness (503 while Postgres is unreachable or an Azure endpoint is not set) |
 
 When `GOOGLE_CLIENT_ID` is set, every `/api/*` route (except `/api/auth/*`, `/api/health` and
 `/api/ready`) requires a valid session - sent as an HttpOnly cookie (browser) or
@@ -191,7 +194,7 @@ the API's own origin is listed. Requests without an `Origin` header (curl) pass.
 | Session cookie| `COOKIE_SECURE`, `COOKIE_SAMESITE`, `COOKIE_DOMAIN` - for cross-site prod use `none` + `true` |
 | Redis        | `REDIS_URL` - empty disables caching + the queue (the backend then indexes files itself); Docker Compose always sets it |
 | Telemetry    | `APPLICATIONINSIGHTS_CONNECTION_STRING` (optional) |
-| App          | `CORS_ORIGINS` (exact origins, no `*`), `LOG_LEVEL`, `MAX_UPLOAD_MB`, `HTTPS_REDIRECT` |
+| App          | `CORS_ORIGINS` (exact origins, no `*`), `LOG_LEVEL`, `MAX_UPLOAD_MB`, `HTTPS_REDIRECT`, `LOG_RETENTION_DAYS` (query logs and traces older than this are deleted, default 90) |
 | Frontend     | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_SHOW_TRACES` |
 
 > `.env` is gitignored. Never commit real keys; rotate them if they ever leak.
@@ -295,9 +298,12 @@ Works locally:
 
 Not done yet:
 
-- The Terraform configuration has never been applied to a real subscription, the deploy workflows
-  have never run, and Postgres has no private networking. See `infra/README.md`.
-- The chat's file picker lists only the 50 newest documents.
+- The Terraform configuration has never been applied to a real subscription and the deploy
+  workflows have never run. See `infra/README.md`.
+- The apps sign in to Postgres as its admin user and to Azure OpenAI, AI Search and Blob with
+  keys, not with their managed identity. The connection to Postgres is encrypted, but the
+  server's certificate is not verified.
+- The API reference at `/docs` is public, also with sign-in on.
 - Document analysis reads the first 30 fragments, so it covers only the start of a long file.
 - The frontend has automated tests for citation matching only.
 - Rate limits are shared between replicas only when Redis is configured. A caller who is not

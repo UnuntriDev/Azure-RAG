@@ -10,6 +10,7 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.auth import AUTH_ENABLED
 from app.config import Settings, get_settings
+from app.db.session import engine
 from app.logging_config import configure_logging
 from app.middleware import (
     BodySizeLimitMiddleware,
@@ -22,6 +23,7 @@ from app.rate_limit import limiter
 from app.routers import auth_routes, chat, documents, health, prompts, query, traces
 from app.services.cache import close_redis, init_redis
 from app.services.ingestion.embedder import make_openai_client
+from app.services.ingestion.indexer import fail_stale_documents
 from app.services.storage.blob import make_blob_service_client
 from app.services.storage.search import ensure_index, make_index_client, make_search_client
 
@@ -56,6 +58,11 @@ async def lifespan(app: FastAPI):
         pass  # Redis is optional
 
     await _prepare_search_index(settings)
+    if not settings.redis_url:  # with Redis the worker queues lost jobs again
+        try:
+            await fail_stale_documents()
+        except Exception:
+            logger.exception("stale_documents_not_marked")
 
     blob_client = make_blob_service_client(settings)
     search_client = make_search_client(settings)
@@ -72,6 +79,7 @@ async def lifespan(app: FastAPI):
     await search_client.close()
     await blob_client.close()
     await close_redis()
+    await engine.dispose()
     logger.info("shutdown")
 
 

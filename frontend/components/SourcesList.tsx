@@ -13,10 +13,12 @@ import type { Source } from "@/types/api";
 
 interface Props {
   sources: Source[];
-  highlightedIndex?: number | null;
+  /** A new object for every click on a citation, so the same source can be opened again. */
+  highlighted?: { index: number } | null;
 }
 
-export function SourcesList({ sources, highlightedIndex }: Props) {
+export function SourcesList({ sources, highlighted }: Props) {
+  const highlightedIndex = highlighted?.index ?? null;
   const [outerOpen, setOuterOpen] = useState(false);
   const [openItems, setOpenItems] = useState<Set<number>>(new Set());
   const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
@@ -30,7 +32,8 @@ export function SourcesList({ sources, highlightedIndex }: Props) {
         itemRefs.current.get(highlightedIndex)?.scrollIntoView({ behavior: "smooth", block: "center" });
       }, 150);
     });
-  }, [highlightedIndex]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the object changes on every click
+  }, [highlighted]);
 
   if (sources.length === 0) return null;
 

@@ -93,6 +93,7 @@ function ModeButton({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={cn(
         "flex flex-1 flex-col gap-1.5 rounded-lg border p-4 text-left transition-all duration-200",

@@ -2,6 +2,7 @@
 is complete."""
 
 import time
+import uuid
 
 import structlog
 
@@ -29,8 +30,9 @@ class Tracer:
     def total_ms(self) -> int:
         return int((time.perf_counter() - self._t0) * 1000)
 
-    def to_model(self) -> Trace:
+    def to_model(self, conversation_id: uuid.UUID | None = None) -> Trace:
         return Trace(
+            conversation_id=conversation_id,
             correlation_id=self.correlation_id,
             kind=self.kind,
             question=self.question,

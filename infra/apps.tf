@@ -34,6 +34,8 @@ resource "azurerm_container_app_environment" "this" {
   location                   = local.location
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
+  # Still reachable from the internet through its own ingress; the subnet is for reaching Postgres.
+  infrastructure_subnet_id = azurerm_subnet.apps.id
 }
 
 resource "azurerm_container_app" "backend" {

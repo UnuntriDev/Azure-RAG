@@ -1,5 +1,5 @@
-# Hosting layer: identity, registry, Postgres, Redis, Key Vault, Application Insights, Container
-# Apps, Static Web App.
+# Hosting layer: identity, network, registry, Postgres, Redis, Key Vault, Application Insights,
+# Container Apps, Static Web App.
 # Azure OpenAI, AI Search and Blob must already exist and are passed in as variables.
 
 data "azurerm_client_config" "current" {}
@@ -64,6 +64,50 @@ resource "azurerm_role_assignment" "acr_pull" {
   principal_type       = "ServicePrincipal"
 }
 
+# ── Network: the apps reach Postgres over a private address, nothing else can ──
+
+resource "azurerm_virtual_network" "this" {
+  name                = "${var.name_prefix}-vnet"
+  resource_group_name = local.rg
+  location            = local.location
+  address_space       = ["10.0.0.0/16"]
+}
+
+# A Consumption-only Container Apps environment needs at least a /23 with no delegation.
+resource "azurerm_subnet" "apps" {
+  name                 = "apps"
+  resource_group_name  = local.rg
+  virtual_network_name = azurerm_virtual_network.this.name
+  address_prefixes     = ["10.0.0.0/23"]
+}
+
+resource "azurerm_subnet" "postgres" {
+  name                 = "postgres"
+  resource_group_name  = local.rg
+  virtual_network_name = azurerm_virtual_network.this.name
+  address_prefixes     = ["10.0.2.0/28"]
+
+  delegation {
+    name = "postgres"
+    service_delegation {
+      name    = "Microsoft.DBforPostgreSQL/flexibleServers"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+
+# The server's name resolves to its private address only inside the linked network.
+resource "azurerm_private_dns_zone" "postgres" {
+  name                = "${var.name_prefix}.private.postgres.database.azure.com"
+  resource_group_name = local.rg
+}
+
+resource "azurerm_private_dns_zone_virtual_network_link" "postgres" {
+  name                = "${var.name_prefix}-postgres"
+  private_dns_zone_id = azurerm_private_dns_zone.postgres.id
+  virtual_network_id  = azurerm_virtual_network.this.id
+}
+
 # ── Postgres ──
 
 resource "azurerm_postgresql_flexible_server" "this" {
@@ -77,24 +121,23 @@ resource "azurerm_postgresql_flexible_server" "this" {
   administrator_login    = var.postgres_admin_login
   administrator_password = var.postgres_admin_password
 
+  # No public address at all: only the apps' subnet can open a connection.
+  delegated_subnet_id           = azurerm_subnet.postgres.id
+  private_dns_zone_id           = azurerm_private_dns_zone.postgres.id
+  public_network_access_enabled = false
+
   lifecycle {
     # Azure picks the zone when none is given.
     ignore_changes = [zone]
   }
+
+  # The server registers its name in the zone, which has to be linked to the network first.
+  depends_on = [azurerm_private_dns_zone_virtual_network_link.postgres]
 }
 
 resource "azurerm_postgresql_flexible_server_database" "this" {
   name      = var.database_name
   server_id = azurerm_postgresql_flexible_server.this.id
-}
-
-# shortcut: 0.0.0.0 lets any Azure resource in any subscription reach the server; switch to VNet
-# integration with a private endpoint before storing real data.
-resource "azurerm_postgresql_flexible_server_firewall_rule" "azure_services" {
-  name             = "AllowAllAzureServices"
-  server_id        = azurerm_postgresql_flexible_server.this.id
-  start_ip_address = "0.0.0.0"
-  end_ip_address   = "0.0.0.0"
 }
 
 # ── Redis: search cache and the ingestion queue ──

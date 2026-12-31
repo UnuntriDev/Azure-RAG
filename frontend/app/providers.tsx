@@ -15,6 +15,8 @@ import type { UserInfo } from "@/lib/auth";
 
 interface AuthContextValue {
   user: { name: string; email: string; picture: string } | null;
+  /** The saved session is still being checked, so "no user" does not mean signed out yet. */
+  loading: boolean;
   sessionExpired: boolean;
   login: (idToken: string) => Promise<void>;
   logout: () => void;
@@ -22,6 +24,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue>({
   user: null,
+  loading: false,
   sessionExpired: false,
   login: async () => {},
   logout: () => {},
@@ -35,6 +38,7 @@ function AuthContextProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthContextValue["user"]>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     fetchMe()
@@ -43,7 +47,8 @@ function AuthContextProvider({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {
         // Network error during session restore → stay logged out, no crash.
-      });
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -73,7 +78,7 @@ function AuthContextProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, sessionExpired, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, sessionExpired, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

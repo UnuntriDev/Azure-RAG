@@ -12,6 +12,7 @@ import {
   PanelLeft,
   Plus,
   Sparkles,
+  Square,
   TriangleAlert,
   Wrench,
   X,
@@ -36,6 +37,8 @@ const ACCEPT =
   ".pdf,.docx,.xlsx,.csv,application/pdf," +
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document," +
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv";
+
+const LAST_CONVERSATION_KEY = "chat:conversation";
 
 const QUICK_PROMPTS = [
   { icon: ListChecks, label: "Najważniejsze fakty", prompt: "Wypisz najważniejsze fakty z dokumentu." },
@@ -63,8 +66,19 @@ export function ChatView() {
   const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [attachedIds, setAttachedIds] = useState<string[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const { messages, isStreaming, send, replaceMessages } = useChatStream({
+  const [conversationId, setConversationIdState] = useState<string | null>(null);
+  // Bumped whenever the chat is pointed somewhere else, so a slow load cannot overwrite it.
+  const loadSeq = useRef(0);
+  const lastCount = useRef(0);
+
+  // Kept for the tab, so the conversation is still there after a reload or a visit to another page.
+  const setConversationId = useCallback((id: string | null) => {
+    setConversationIdState(id);
+    if (id) sessionStorage.setItem(LAST_CONVERSATION_KEY, id);
+    else sessionStorage.removeItem(LAST_CONVERSATION_KEY);
+  }, []);
+
+  const { messages, isStreaming, send, stop, replaceMessages } = useChatStream({
     onConversationId: (id) => {
       setConversationId(id);
       // A new conversation has just got its id, so the history list is out of date.
@@ -73,7 +87,13 @@ export function ChatView() {
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loadingConv, setLoadingConv] = useState(false);
-  const [highlightedCites, setHighlightedCites] = useState<Record<string, number | null>>({});
+  // A new object per click, so clicking the same citation again opens its source again.
+  const [highlightedCites, setHighlightedCites] = useState<Record<string, { index: number }>>({});
+  const highlightCite = useCallback(
+    (messageId: string, index: number) =>
+      setHighlightedCites((prev) => ({ ...prev, [messageId]: { index } })),
+    [],
+  );
   const { settings } = useSettings();
   const [agentMode, setAgentMode] = useState(true);
 
@@ -83,12 +103,16 @@ export function ChatView() {
   }, [settings.defaultChatMode]);
   const [promptVersion, setPromptVersion] = useState("v1");
 
-  const { data: docs } = useQuery({
+  // The newest page is enough: attachments are files uploaded a moment ago.
+  const { data: docsPage } = useQuery({
     queryKey: ["documents"],
-    queryFn: api.listDocuments,
+    queryFn: () => api.listDocumentsPage(null),
     refetchInterval: (q) =>
-      q.state.data?.some((d) => d.status === "pending" || d.status === "processing") ? 2000 : false,
+      q.state.data?.items.some((d) => d.status === "pending" || d.status === "processing")
+        ? 2000
+        : false,
   });
+  const docs = docsPage?.items;
 
   const { data: promptVersions } = useQuery({
     queryKey: ["prompt-versions"],
@@ -101,24 +125,30 @@ export function ChatView() {
   });
 
   const indexedCount = docs?.filter((d) => d.status === "indexed").length ?? 0;
-  const noIndexedDocs = docs !== undefined && indexedCount === 0;
+  // With more pages an indexed document may sit on one of them, and the server decides anyway.
+  const noIndexedDocs = docsPage !== undefined && indexedCount === 0 && !docsPage.next_cursor;
   const attached = attachedIds
     .map((id) => docs?.find((d) => d.id === id))
     .filter((d): d is NonNullable<typeof d> => Boolean(d));
 
-  // Attached files narrow the search to themselves, so they have to be indexed first.
-  // Without attachments any indexed document will do.
-  const attachedIndexed = attached.filter((d) => d.status === "indexed");
-  const attachmentsPending = attachedIds.length > 0 && attachedIndexed.length === 0;
-  const cannotSubmit = attachmentsPending || (attachedIds.length === 0 && noIndexedDocs);
+  // Attached files narrow the search to themselves, so every one of them has to be indexed:
+  // a question sent earlier would silently skip the rest. Without attachments any indexed
+  // document will do.
+  const attachmentsPending = attached.some(
+    (d) => d.status === "pending" || d.status === "processing",
+  );
+  const attachmentsFailed = attached.some((d) => d.status === "failed");
+  const cannotSubmit =
+    attachmentsPending || attachmentsFailed || (attachedIds.length === 0 && noIndexedDocs);
 
-  const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, []);
-
+  // Follow the answer only while the reader is at the bottom; a new message always scrolls.
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, scrollToBottom]);
+    const added = messages.length !== lastCount.current;
+    lastCount.current = messages.length;
+    const nearBottom =
+      window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 200;
+    if (added || nearBottom) messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
   // Sending unmounts or disables the control that had focus (first message, send, retry).
   useEffect(() => {
@@ -135,6 +165,13 @@ export function ChatView() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  // Back on the page without a link to follow: reopen what this tab had open.
+  useEffect(() => {
+    const last = sessionStorage.getItem(LAST_CONVERSATION_KEY);
+    if (last && !searchParams.get("conv")) loadConversation(last, { restoring: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function handleUpload(file: File) {
     const error = validateFile(file);
@@ -165,6 +202,8 @@ export function ChatView() {
     }
 
     setQuestion("");
+    loadSeq.current++;
+    setLoadingConv(false);
     await send({
       question: q,
       conversation_id: conversationId,
@@ -180,19 +219,23 @@ export function ChatView() {
   }
 
   function newChat() {
+    loadSeq.current++;
+    setLoadingConv(false);
     setConversationId(null);
     replaceMessages([]);
     setAttachedIds([]);
   }
 
-  async function loadConversation(id: string) {
+  async function loadConversation(id: string, { restoring = false } = {}) {
     if (id === conversationId) {
       setHistoryOpen(false);
       return;
     }
+    const seq = ++loadSeq.current;
     setLoadingConv(true);
     try {
       const conv = await api.getConversation(id);
+      if (seq !== loadSeq.current) return; // the user has moved on while this was loading
       replaceMessages(
         conv.messages.map((m) => ({
           id: m.id,
@@ -206,9 +249,12 @@ export function ChatView() {
       setAttachedIds([]);
       setHistoryOpen(false);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Nie udało się wczytać rozmowy.");
+      if (seq !== loadSeq.current) return;
+      // A remembered conversation may be gone, or belong to whoever used this tab before.
+      if (restoring) sessionStorage.removeItem(LAST_CONVERSATION_KEY);
+      else toast.error(e instanceof ApiError ? e.message : "Nie udało się wczytać rozmowy.");
     } finally {
-      setLoadingConv(false);
+      if (seq === loadSeq.current) setLoadingConv(false);
     }
   }
 
@@ -254,6 +300,11 @@ export function ChatView() {
                   <Loader2 role="img" aria-label="Indeksowanie" className="size-3.5 animate-spin" />
                 )}
                 <span className="max-w-[14rem] truncate text-foreground/90">{d.filename}</span>
+                {d.status === "failed" && (
+                  <span className="max-w-[16rem] truncate text-destructive" title={d.error_message ?? undefined}>
+                    {d.error_message ?? "Nie udało się przetworzyć pliku."}
+                  </span>
+                )}
                 <button
                   type="button"
                   aria-label={`Odepnij ${d.filename}`}
@@ -286,17 +337,19 @@ export function ChatView() {
           }}
           rows={2}
           placeholder={
-            attachmentsPending
-              ? "Podpięty dokument jeszcze się indeksuje…"
-              : noIndexedDocs
+            attachmentsFailed
+              ? "Odepnij dokument, którego nie udało się przetworzyć…"
+              : attachmentsPending
+                ? "Podpięty dokument jeszcze się indeksuje…"
+                : noIndexedDocs
                 ? "Najpierw wgraj dokument (przycisk +)…"
                 : "Zadaj pytanie o swoje dokumenty…"
           }
           className="max-h-48 w-full resize-none bg-transparent px-2 pt-1 text-foreground outline-none ring-0 placeholder:text-muted-foreground"
         />
 
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="mt-2 flex items-end justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               aria-label="Wgraj plik"
@@ -354,12 +407,19 @@ export function ChatView() {
 
           <button
             type="button"
-            aria-label="Wyślij"
-            onClick={submit}
-            disabled={!question.trim() || isStreaming || cannotSubmit}
+            aria-label={isStreaming ? "Zatrzymaj odpowiedź" : "Wyślij"}
+            onClick={
+              isStreaming
+                ? () => {
+                    stop();
+                    questionRef.current?.focus(); // this button is about to be disabled
+                  }
+                : submit
+            }
+            disabled={!isStreaming && (!question.trim() || cannotSubmit)}
             className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-foreground text-background transition-opacity hover:opacity-90 disabled:opacity-30"
           >
-            {isStreaming ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
+            {isStreaming ? <Square className="size-3.5 fill-current" /> : <ArrowUp className="size-4" />}
           </button>
         </div>
 
@@ -453,9 +513,8 @@ export function ChatView() {
                             content={msg.content}
                             sources={msg.sources}
                             streaming={msg.streaming}
-                            onCiteClick={(idx) =>
-                              setHighlightedCites((prev) => ({ ...prev, [msg.id]: idx }))
-                            }
+                            messageId={msg.id}
+                            onCiteClick={highlightCite}
                           />
                         )}
                         {msg.failure && (
@@ -483,7 +542,7 @@ export function ChatView() {
                         {msg.sources && msg.sources.length > 0 && (
                           <SourcesList
                             sources={msg.sources}
-                            highlightedIndex={highlightedCites[msg.id] ?? null}
+                            highlighted={highlightedCites[msg.id] ?? null}
                           />
                         )}
                       </div>

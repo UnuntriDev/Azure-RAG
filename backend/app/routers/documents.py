@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import uuid
-from datetime import UTC, datetime, timedelta
 from itertools import batched
 
 from azure.search.documents.aio import SearchClient
@@ -32,18 +31,13 @@ from app.schemas.documents import DocumentRead, DocumentUploadResponse
 from app.schemas.pagination import CursorPage
 from app.services.cache import invalidate_search_cache
 from app.services.generation.analyzer import MAX_CHUNKS, analyze_document
-from app.services.ingestion.indexer import ingest_document
+from app.services.ingestion.indexer import ingest_document, stale_documents
 from app.services.ingestion.parsers import validate_upload
 from app.services.storage.blob import blob_name_for, delete_file, upload_file
 from app.services.storage.search import delete_document_chunks, fetch_document_chunks
 from app.worker import enqueue_ingestion
 
 router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=auth_deps())
-
-
-# A job untouched for this long is treated as dead, so its document may be deleted. A job still
-# waiting in a busy queue matches too.
-STALE_INGESTION = timedelta(minutes=30)
 
 
 @router.post("/upload", response_model=DocumentUploadResponse, status_code=201)
@@ -204,9 +198,7 @@ async def delete_document(
     # Deleting during ingest would orphan chunks in AI Search, but an abandoned job must not
     # leave a document that can never be removed.
     if doc.status in ("pending", "processing") and not await db.scalar(
-        select(Document.updated_at < datetime.now(UTC) - STALE_INGESTION).where(
-            Document.id == document_id
-        )
+        select(stale_documents()).where(Document.id == document_id)
     ):
         raise HTTPException(
             status_code=409,
@@ -232,4 +224,4 @@ async def delete_document(
     await _erase_saved_fragments(db, doc)
     await db.delete(doc)
     await db.commit()
-    await invalidate_search_cache()
+    await invalidate_search_cache(doc.user_id)

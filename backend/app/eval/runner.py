@@ -3,6 +3,7 @@
 Run:  uv run python -m app.eval.runner
       uv run python -m app.eval.runner --prompt v2
       uv run python -m app.eval.runner --compare v1 v2
+      uv run python -m app.eval.runner --user-id <google sub>   (index shared with other users)
 """
 
 import argparse
@@ -11,37 +12,34 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from openai import AsyncAzureOpenAI
-
-from app.config import Settings, get_settings
+from app.config import get_settings
 from app.eval import metrics
 from app.eval.golden_set import GOLDEN, GoldenQuestion
 from app.services.generation.generator import generate_answer
 from app.services.generation.prompts import PROMPT_VERSION, get_prompt
+from app.services.ingestion.embedder import make_openai_client
 from app.services.retrieval.retriever import hybrid_search
 from app.services.storage.search import make_search_client
-
-
-def _make_eval_client(settings: Settings) -> AsyncAzureOpenAI:
-    # Many retries: one run makes dozens of judge calls and hits the rate limit of small tiers.
-    return AsyncAzureOpenAI(
-        azure_endpoint=settings.azure_openai_endpoint,
-        api_key=settings.azure_openai_api_key,
-        api_version=settings.azure_openai_api_version,
-        timeout=60.0,
-        max_retries=8,
-    )
-
 
 _REPORTS_DIR = Path(__file__).parent / "reports"
 _METRIC_KEYS = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"]
 
 
-async def _evaluate_one(client, search, settings, gq: GoldenQuestion, system_prompt: str) -> dict:
+async def _evaluate_one(
+    client, search, settings, gq: GoldenQuestion, system_prompt: str, user_id: str | None
+) -> dict:
     chat_deployment = settings.azure_openai_chat_deployment
     embedding_deployment = settings.azure_openai_embedding_deployment
 
-    chunks = await hybrid_search(search, client, embedding_deployment, gq.question, user_id=None)
+    # The same search as the app runs: one user's documents, with the semantic ranker if it is on.
+    chunks = await hybrid_search(
+        search,
+        client,
+        embedding_deployment,
+        gq.question,
+        user_id=user_id,
+        semantic_config=settings.azure_search_semantic_config or None,
+    )
     contexts = [c["content"] for c in chunks]
     answer = await generate_answer(
         client, chat_deployment, gq.question, chunks, system_prompt=system_prompt
@@ -72,15 +70,19 @@ def _mean(rows: list[dict], key: str) -> float:
     return round(sum(r[key] for r in rows) / len(rows), 3) if rows else 0.0
 
 
-async def run(prompt_version: str = PROMPT_VERSION) -> dict:
+async def run(prompt_version: str = PROMPT_VERSION, user_id: str | None = None) -> dict:
     system_prompt = get_prompt(prompt_version)  # raises KeyError on unknown version
     settings = get_settings()
-    client = _make_eval_client(settings)
+    # Many retries: one run makes dozens of judge calls and hits the rate limit of small tiers.
+    client = make_openai_client(settings).with_options(max_retries=8)
     search = make_search_client(settings)
     try:
         # Sequential: each question fans out to ~6 metric calls, and running both layers
         # in parallel hits rate limits.
-        rows = [await _evaluate_one(client, search, settings, gq, system_prompt) for gq in GOLDEN]
+        rows = [
+            await _evaluate_one(client, search, settings, gq, system_prompt, user_id)
+            for gq in GOLDEN
+        ]
     finally:
         await client.close()
         await search.close()
@@ -103,9 +105,9 @@ async def run(prompt_version: str = PROMPT_VERSION) -> dict:
     return report
 
 
-async def compare(versions: list[str]) -> None:
+async def compare(versions: list[str], user_id: str | None = None) -> None:
     """Score several prompt versions against the golden set and diff their aggregates."""
-    reports = [await run(v) for v in versions]
+    reports = [await run(v, user_id) for v in versions]
     print("\n" + "=" * 60)
     print(f"PORÓWNANIE PROMPTÓW: {', '.join(versions)}\n")
     header = f"{'metryka':<20}" + "".join(f"{v:>10}" for v in versions)
@@ -146,9 +148,10 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--prompt", default=PROMPT_VERSION, help="prompt version to score")
     group.add_argument("--compare", nargs="+", metavar="V", help="score & diff several versions")
+    parser.add_argument("--user-id", help="search only this user's documents (their Google sub)")
     args = parser.parse_args()
 
     if args.compare:
-        asyncio.run(compare(args.compare))
+        asyncio.run(compare(args.compare, args.user_id))
     else:
-        asyncio.run(run(args.prompt))
+        asyncio.run(run(args.prompt, args.user_id))

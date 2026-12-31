@@ -6,6 +6,8 @@ const CITE_HREF = "#cite:";
 
 // Any [...] group, with one nested level for names like "umowa[1].pdf". The lookup decides what is a citation.
 const BRACKETS_RE = /\[((?:[^[\]]|\[[^[\]]*\])*)\]/g;
+// Fenced blocks and inline code: "row[1]" in code is an index, not a citation.
+const CODE_RE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
 
 /** Same label, whatever dash or spacing the model used: "w. 2 - 51" equals "w. 2–51". */
 function normalizeLabel(label: string): string {
@@ -27,19 +29,27 @@ export function findSourceIndex(label: string, sources: CitedSource[]): number {
 export function linkCitations(text: string, sources: CitedSource[]): string {
   const link = (i: number) => `[${i + 1}](${CITE_HREF}${i})`;
 
-  return text.replace(BRACKETS_RE, (match, inner: string) => {
-    // Numeric: [1], [2, 3]
-    if (/^\d+(?:,\s*\d+)*$/.test(inner)) {
-      return inner
-        .split(",")
-        .map(Number)
-        .map((n) => (n >= 1 && n <= sources.length ? link(n - 1) : `[${n}]`))
-        .join(" ");
-    }
-    // File-based: [report.pdf, s. 3] → [1]
-    const i = findSourceIndex(inner, sources);
-    return i >= 0 ? link(i) : match;
-  });
+  const linkProse = (prose: string) =>
+    prose.replace(BRACKETS_RE, (match, inner: string) => {
+      // Numeric: [1], [2, 3]
+      if (/^\d+(?:,\s*\d+)*$/.test(inner)) {
+        return inner
+          .split(",")
+          .map(Number)
+          .map((n) => (n >= 1 && n <= sources.length ? link(n - 1) : `[${n}]`))
+          .join(" ");
+      }
+      // File-based: [report.pdf, s. 3] → [1], or several joined with ";". All of them have to be
+      // known: half a citation linked would make the invented half look checked.
+      const found = inner.split(";").map((label) => findSourceIndex(label, sources));
+      return found.every((i) => i >= 0) ? found.map(link).join(" ") : match;
+    });
+
+  // Odd parts are the code the split captured.
+  return text
+    .split(CODE_RE)
+    .map((part, n) => (n % 2 ? part : linkProse(part)))
+    .join("");
 }
 
 /**

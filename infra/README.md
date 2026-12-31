@@ -9,7 +9,8 @@ variables.
 > This configuration passes `terraform validate` and `terraform test`, but has never been applied
 > to a real subscription. Running the commands below costs money.
 >
-> **Not covered yet:** private networking for Postgres, and a custom domain.
+> **Not covered yet:** a custom domain, and private networking for Redis and Key Vault (both
+> are reached over TLS with a key or the managed identity).
 
 ## What gets created
 
@@ -19,10 +20,11 @@ variables.
 | Log Analytics workspace | `main.tf` | Container Apps logs |
 | Application Insights | `main.tf` | requests, logs and errors from both apps |
 | Container Registry (Basic) | `main.tf` | admin user off; `AcrPull` granted to the identity |
-| Postgres Flexible Server 16 | `main.tf` | `B_Standard_B1ms` Burstable |
+| Virtual network, 2 subnets, private DNS zone | `main.tf` | one subnet for the apps, one delegated to Postgres |
+| Postgres Flexible Server 16 | `main.tf` | `B_Standard_B1ms` Burstable, private address only |
 | Azure Managed Redis (`Balanced_B0`) | `main.tf` | search cache and the ingestion queue |
 | Key Vault (RBAC) | `main.tf` | holds the 6 runtime secrets; `Secrets User` granted to the identity |
-| Container Apps environment | `apps.tf` | wired to Log Analytics |
+| Container Apps environment | `apps.tf` | wired to Log Analytics, runs in the apps' subnet |
 | Backend Container App | `apps.tf` | 1-3 replicas, startup, liveness and readiness probes |
 | Worker Container App | `apps.tf` | same image, runs `python -m app.worker`, 1 replica |
 | Static Web App (Free) | `main.tf` | hosts the Next.js static export |
@@ -135,8 +137,9 @@ Add `static_web_app_url` to the *Authorized JavaScript origins* of the Google OA
   and `cors_origins` to the frontend's new URL.
 - **CORS:** `cors_origins` defaults to the Static Web App's URL, so there is nothing to set after
   the first deploy.
-- **Postgres firewall:** the `AllowAllAzureServices` rule lets any Azure resource, in any
-  subscription, reach the server. Use VNet integration before storing real data.
+- **Postgres network:** the server has no public address. Only the apps' subnet can reach it, so
+  `psql` from your own machine will not connect: open a shell in the backend with
+  `az containerapp exec`, or add a jump host to the network.
 - **TLS to Postgres:** the apps set `DB_SSL_REQUIRE=true`, which makes them refuse a non-TLS
   connection. Migrations use asyncpg's default, which tries TLS first.
 - **DB migrations:** the backend image runs `alembic upgrade head` on every start, under a

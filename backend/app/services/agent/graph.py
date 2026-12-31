@@ -31,6 +31,17 @@ def make_chat_model(settings: Settings) -> AzureChatOpenAI:
     return AzureChatOpenAI(**kwargs)
 
 
+_chat_model: AzureChatOpenAI | None = None
+
+
+def chat_model(settings: Settings) -> AzureChatOpenAI:
+    """Built once: each new model blocks for about 30 ms and opens its own connection pool."""
+    global _chat_model
+    if _chat_model is None:
+        _chat_model = make_chat_model(settings)
+    return _chat_model
+
+
 def build_agent(model: BaseChatModel, tools: list[BaseTool], prompt: str):
     """ReAct agent with our system prompt. Returns a compiled LangGraph runnable."""
     return create_react_agent(model, tools, prompt=prompt)

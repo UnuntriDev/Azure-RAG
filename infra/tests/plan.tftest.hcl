@@ -42,6 +42,11 @@ run "plans_with_valid_input" {
     }
   }
 
+  assert {
+    condition     = azurerm_postgresql_flexible_server.this.public_network_access_enabled == false
+    error_message = "Postgres must not have a public address."
+  }
+
   # A password with URL-reserved characters must not change where the URL points.
   assert {
     condition     = strcontains(local.secrets["database-url"], ":p%40ss%2Fword%3A%25-16chars@")

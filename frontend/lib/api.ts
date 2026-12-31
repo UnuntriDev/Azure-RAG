@@ -1,5 +1,6 @@
 // Typed fetch wrapper around the FastAPI backend.
 
+import { API_URL } from "@/lib/auth";
 import type {
   ChatRequest,
   ChatSSEEvent,
@@ -14,7 +15,6 @@ import type {
   TraceRead,
 } from "@/types/api";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export class ApiError extends Error {
   constructor(
@@ -170,7 +170,6 @@ async function chatStream(
 }
 
 export const api = {
-  listDocuments: () => request<CursorPage<DocumentRead>>("/api/documents").then((p) => p.items),
   listDocumentsPage: (cursor: string | null) => requestPage<DocumentRead>("/api/documents", cursor),
   uploadDocument: (file: File, onProgress?: (pct: number) => void) => {
     const form = new FormData();

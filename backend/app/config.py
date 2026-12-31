@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     # (Azure Flexible Server enforces TLS).
     db_ssl_require: bool = False
     max_upload_mb: int = 50
+    # The worker deletes query logs and traces older than this. 0 keeps them forever.
+    log_retention_days: int = 90
     https_redirect: bool = False
 
     @property

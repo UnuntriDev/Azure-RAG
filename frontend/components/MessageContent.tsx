@@ -1,21 +1,34 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { citedIndex, linkCitations } from "@/lib/citations";
 import type { Source } from "@/types/api";
-import type { ComponentPropsWithoutRef } from "react";
+import { memo, type ComponentPropsWithoutRef } from "react";
+
+// The highlighter is most of a megabyte and few answers contain code, so it loads on first use.
+const CodeBlock = dynamic(() => import("@/components/CodeBlock"), {
+  ssr: false,
+  loading: () => <pre className="my-3 overflow-x-auto rounded-lg bg-white/5 p-3 text-xs" />,
+});
 
 interface Props {
   content: string;
   sources?: Source[] | null;
   streaming?: boolean;
-  onCiteClick?: (sourceIndex: number) => void;
+  messageId: string;
+  /** Has to keep its identity between renders, or every message is parsed again on each token. */
+  onCiteClick?: (messageId: string, sourceIndex: number) => void;
 }
 
-export function MessageContent({ content, sources, streaming, onCiteClick }: Props) {
+export const MessageContent = memo(function MessageContent({
+  content,
+  sources,
+  streaming,
+  messageId,
+  onCiteClick,
+}: Props) {
   const processed = sources?.length ? linkCitations(content, sources) : content;
 
   return (
@@ -30,7 +43,7 @@ export function MessageContent({ content, sources, streaming, onCiteClick }: Pro
                 <button
                   type="button"
                   aria-label={`Źródło ${idx + 1}`}
-                  onClick={() => onCiteClick?.(idx)}
+                  onClick={() => onCiteClick?.(messageId, idx)}
                   className="mx-0.5 inline-flex items-center rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/20"
                 >
                   {children}
@@ -51,18 +64,7 @@ export function MessageContent({ content, sources, streaming, onCiteClick }: Pro
           code({ className, children, ...rest }) {
             const match = /language-(\w+)/.exec(className || "");
             const code = String(children).replace(/\n$/, "");
-            if (match) {
-              return (
-                <SyntaxHighlighter
-                  style={oneDark}
-                  language={match[1]}
-                  PreTag="div"
-                  customStyle={{ margin: "0.75rem 0", borderRadius: "0.5rem", fontSize: "0.8rem" }}
-                >
-                  {code}
-                </SyntaxHighlighter>
-              );
-            }
+            if (match) return <CodeBlock language={match[1]} code={code} />;
             return (
               <code className="rounded bg-white/10 px-1.5 py-0.5 text-xs" {...rest}>
                 {children}
@@ -103,4 +105,4 @@ export function MessageContent({ content, sources, streaming, onCiteClick }: Pro
       )}
     </div>
   );
-}
+});

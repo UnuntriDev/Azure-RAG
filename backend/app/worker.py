@@ -6,22 +6,29 @@ A job moves from QUEUE_KEY to PROCESSING_KEY and leaves it only when the work is
 so a job cut short by a crash is picked up again. While a worker runs a job it keeps renewing a
 lease on it, and only a job without a lease is taken back, so workers can overlap during a deploy.
 A job can still be delivered twice, which is safe: an indexed document is skipped.
+A document whose job was lost altogether (Redis restarted, the API died before queueing it) is
+queued again after STALE_INGESTION.
 
 Without Redis, routers/documents.py uses a FastAPI BackgroundTask instead.
 """
 
 import asyncio
+import time
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import redis.asyncio as aioredis
 import structlog
 from redis.exceptions import RedisError
+from sqlalchemy import delete
 
 from app.config import get_settings
+from app.db.models import QueryLog, Trace
+from app.db.session import SessionLocal
 from app.logging_config import configure_logging
 from app.observability.telemetry import setup_telemetry
 from app.services import cache
-from app.services.ingestion.indexer import ingest_document, set_status
+from app.services.ingestion.indexer import ingest_document, set_status, stale_document_ids
 
 QUEUE_KEY = "ingestion:queue"
 PROCESSING_KEY = "ingestion:processing"
@@ -34,6 +41,7 @@ MAX_BACKOFF = 60.0  # seconds
 LEASE_SECONDS = 60  # how long the job of a dead worker waits
 _RENEW_SECONDS = 15
 
+_SWEEP_SECONDS = 300  # how often lost jobs and expired logs are looked for
 _BLOCK_SECONDS = 5
 # Must exceed _BLOCK_SECONDS: redis-py defaults to 5 s, so waiting on an empty queue would
 # raise TimeoutError before Redis gets to answer.
@@ -81,8 +89,34 @@ async def _recover_unfinished(client: aioredis.Redis) -> None:
             logger.warning("task_recovered", document_id=raw)
 
 
+async def _requeue_lost(client: aioredis.Redis) -> None:
+    for document_id in await stale_document_ids():
+        raw = str(document_id)
+        if (
+            await client.lpos(QUEUE_KEY, raw) is None
+            and await client.lpos(PROCESSING_KEY, raw) is None
+        ):
+            await client.lpush(QUEUE_KEY, raw)
+            logger.warning("task_lost_requeued", document_id=raw)
+
+
+async def _delete_old_logs(days: int) -> None:
+    """Conversations stay until their owner deletes them; these copies of the text do not."""
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    async with SessionLocal() as db:
+        for model in (QueryLog, Trace):
+            await db.execute(delete(model).where(model.created_at < cutoff))
+        await db.commit()
+
+
+async def _sweep(client: aioredis.Redis) -> None:
+    await _requeue_lost(client)
+    if days := get_settings().log_retention_days:
+        await _delete_old_logs(days)
+
+
 async def _ingest_with_lease(client: aioredis.Redis, document_id: uuid.UUID) -> None:
-    task = asyncio.create_task(ingest_document(document_id))
+    task = asyncio.create_task(ingest_document(document_id, retry_transient=True))
     while not (await asyncio.wait({task}, timeout=_RENEW_SECONDS))[0]:
         try:
             await client.set(f"{LEASE_KEY}{document_id}", "1", ex=LEASE_SECONDS)
@@ -119,7 +153,7 @@ async def _process_one(client: aioredis.Redis, raw: str) -> None:
             await _ingest_with_lease(client, document_id)
             log.info("task_done")
     except Exception:
-        # ingest_document records its own failures, so what reaches us is a database outage.
+        # ingest_document records a bad file itself: this is a busy service or a database outage.
         log.exception("task_interrupted", attempt=attempt)
         await _requeue(client, raw)
         await asyncio.sleep(min(5.0 * 2**attempt, MAX_BACKOFF))
@@ -129,9 +163,18 @@ async def _process_one(client: aioredis.Redis, raw: str) -> None:
 
 async def _consume(client: aioredis.Redis) -> None:
     backoff = 1.0
+    next_sweep = 0.0
     while True:
         try:
             await _recover_unfinished(client)
+            if time.monotonic() >= next_sweep:
+                next_sweep = time.monotonic() + _SWEEP_SECONDS
+                try:
+                    await _sweep(client)
+                except RedisError:
+                    raise
+                except Exception:  # a database outage must not stop the queue
+                    logger.exception("lost_task_sweep_failed")
             raw = await client.blmove(
                 QUEUE_KEY, PROCESSING_KEY, timeout=_BLOCK_SECONDS, src="RIGHT", dest="LEFT"
             )

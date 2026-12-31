@@ -75,19 +75,24 @@ async def is_revoked(token: str) -> bool:
     return key in _revoked or await get_cached(key) is not None
 
 
-async def invalidate_search_cache() -> int:
-    """Delete all search result cache keys. Returns number of keys deleted."""
+def _version_key(user_id: str | None) -> str:
+    return f"search-version:{user_id or ''}"
+
+
+async def search_version(user_id: str | None) -> int:
+    """Part of every search cache key. Read it before searching: a result computed while the
+    documents changed is then stored under the old number and never served."""
+    return int(await get_cached(_version_key(user_id)) or 0)
+
+
+async def invalidate_search_cache(user_id: str | None) -> None:
+    """Drop one user's cached searches by moving them to a new version; the old keys expire."""
     if _client is None:
-        return 0
+        return
     try:
-        keys = []
-        async for key in _client.scan_iter("search:*", count=200):
-            keys.append(key)
-        if keys:
-            await _client.delete(*keys)
-        return len(keys)
+        await _client.incr(_version_key(user_id))
     except Exception:
-        return 0
+        pass  # the cache is optional
 
 
 def search_key(
@@ -98,8 +103,9 @@ def search_key(
     doc_ids: list[str] | None,
     top_k: int,
     semantic: bool,
+    version: int = 0,
 ) -> str:
     """Cache key covering everything that changes the result, including whose search it is."""
     scope = sorted(doc_ids) if doc_ids is not None else None
-    payload = json.dumps([model, question, user_id, scope, top_k, semantic])
+    payload = json.dumps([model, question, user_id, scope, top_k, semantic, version])
     return f"search:{hashlib.sha256(payload.encode()).hexdigest()[:24]}"

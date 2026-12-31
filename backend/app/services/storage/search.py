@@ -31,7 +31,7 @@ from app.config import Settings
 EMBEDDING_DIM = 1536
 _VECTOR_PROFILE = "default"
 _HNSW_CONFIG = "default-hnsw"
-_OP_TIMEOUT = 30  # seconds
+OP_TIMEOUT = 30  # seconds
 _MAX_BATCH = 1000  # service limit, both for one page of results and for one delete request
 _MAX_DELETE_ROUNDS = 30
 
@@ -123,7 +123,7 @@ async def ensure_index(index_client: SearchIndexClient, name: str) -> None:
 async def upload_chunks(search_client: SearchClient, documents: list[dict]) -> None:
     if not documents:
         return
-    results = await search_client.upload_documents(documents=documents, timeout=_OP_TIMEOUT)
+    results = await search_client.upload_documents(documents=documents, timeout=OP_TIMEOUT)
     failed = [r.key for r in results if not r.succeeded]
     if failed:
         raise RuntimeError(f"AI Search rejected {len(failed)} chunk(s): {failed[:5]}")
@@ -139,7 +139,7 @@ async def fetch_document_chunks(
                 search_client.get_document(
                     key=chunk_key(document_id, i),
                     selected_fields=["chunk_index", "content", "location"],
-                    timeout=_OP_TIMEOUT,
+                    timeout=OP_TIMEOUT,
                 )
                 for i in range(count)
             )
@@ -151,7 +151,7 @@ async def fetch_document_chunks(
 async def _delete_by_key(search_client: SearchClient, keys: list[str]) -> None:
     for batch in batched(keys, _MAX_BATCH):
         results = await search_client.delete_documents(
-            documents=[{"id": key} for key in batch], timeout=_OP_TIMEOUT
+            documents=[{"id": key} for key in batch], timeout=OP_TIMEOUT
         )
         failed = [r.key for r in results if not r.succeeded]
         if failed:
@@ -172,7 +172,7 @@ async def delete_document_chunks(
             filter=f"document_id eq '{document_id}'",
             select=["id"],
             top=_MAX_BATCH,
-            timeout=_OP_TIMEOUT,
+            timeout=OP_TIMEOUT,
         )
         keys = [doc["id"] async for doc in results]
         if not keys:

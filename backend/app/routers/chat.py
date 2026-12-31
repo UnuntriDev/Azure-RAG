@@ -33,7 +33,7 @@ from app.routers.documents import blank_deleted_sources
 from app.schemas.chat import ChatRequest, ConversationDetail, ConversationRead
 from app.schemas.pagination import CursorPage
 from app.schemas.query import Source
-from app.services.agent.graph import build_agent, make_chat_model
+from app.services.agent.graph import build_agent, chat_model
 from app.services.agent.prompts import agent_prompt
 from app.services.agent.tools import build_tools
 from app.services.generation.generator import build_messages
@@ -52,6 +52,8 @@ router = APIRouter(prefix="/api/chat", tags=["chat"], dependencies=auth_deps())
 
 MAX_HISTORY_TURNS = 10
 MAX_HISTORY_TOKENS = 3000
+MAX_ANSWER_TOKENS = 2048
+CUT_OFF_NOTE = "\n\n_Odpowiedź została ucięta, bo osiągnęła limit długości._"
 
 # asyncio keeps only weak references to tasks, so a save nobody awaits needs a strong one.
 _save_tasks: set[asyncio.Task] = set()
@@ -156,6 +158,7 @@ async def chat(
             user_id=user_id,
         )
         full_answer = ""
+        cut_off = False
         chunks: list[dict] = []
         save_task: asyncio.Task[bool] | None = None
 
@@ -174,6 +177,7 @@ async def chat(
                         latency_ms=latency_ms,
                     ),
                     QueryLog(
+                        conversation_id=conv_id,
                         user_id=user_id,
                         question=req.question,
                         answer=full_answer,
@@ -181,7 +185,7 @@ async def chat(
                         prompt_version=version,
                         latency_ms=latency_ms,
                     ),
-                    tracer.to_model(),
+                    tracer.to_model(conversation_id=conv_id),
                 )
             )
             _save_tasks.add(task)
@@ -195,7 +199,7 @@ async def chat(
 
             if req.agent:
                 tools = build_tools(search, openai_client, settings, chunks, user_id, doc_ids)
-                agent = build_agent(make_chat_model(settings), tools, agent_prompt(version))
+                agent = build_agent(chat_model(settings), tools, agent_prompt(version))
                 lc_messages = history + [{"role": "user", "content": req.question}]
 
                 agent_start = time.perf_counter()
@@ -210,10 +214,12 @@ async def chat(
                         if t is not None:
                             tracer.add(f"tool:{name}", int((time.perf_counter() - t) * 1000))
                     elif etype == "on_chat_model_stream":
-                        text = ev["data"]["chunk"].content
-                        if text:
-                            full_answer += text
-                            yield _sse("delta", {"content": text})
+                        chunk = ev["data"]["chunk"]
+                        if reason := chunk.response_metadata.get("finish_reason"):
+                            cut_off = reason == "length"  # of the last model call
+                        if chunk.content:
+                            full_answer += chunk.content
+                            yield _sse("delta", {"content": chunk.content})
 
                 tracer.add(
                     "agent",
@@ -223,11 +229,16 @@ async def chat(
                 )
             else:
                 ret_start = time.perf_counter()
+                # "A w umowie B?" finds nothing by itself: search with the question before it too.
+                # The agent writes its own queries from the history, so it needs no such help.
+                previous = next(
+                    (m["content"] for m in reversed(history) if m["role"] == "user"), ""
+                )
                 chunks = await hybrid_search(
                     search,
                     openai_client,
                     settings.azure_openai_embedding_deployment,
-                    req.question,
+                    f"{previous}\n{req.question}".strip(),
                     user_id=user_id,
                     document_ids=doc_ids,
                     semantic_config=settings.azure_search_semantic_config or None,
@@ -252,11 +263,12 @@ async def chat(
                         model=settings.azure_openai_chat_deployment,
                         messages=messages,
                         temperature=0.1,
-                        max_tokens=2048,
+                        max_tokens=MAX_ANSWER_TOKENS,
                         stream=True,
                     )
                     async for event in stream:
                         if event.choices:
+                            cut_off = event.choices[0].finish_reason == "length"
                             delta = event.choices[0].delta
                             if delta.content:
                                 full_answer += delta.content
@@ -266,6 +278,10 @@ async def chat(
                         int((time.perf_counter() - gen_start) * 1000),
                         answer_chars=len(full_answer),
                     )
+
+            if cut_off:  # otherwise an answer stopped mid-sentence looks complete
+                full_answer += CUT_OFF_NOTE
+                yield _sse("delta", {"content": CUT_OFF_NOTE})
 
             # ── Shared tail: emit sources, persist, finish ──
             yield _sse("sources", [s.model_dump(mode="json") for s in _dedupe_sources(chunks)])
@@ -279,6 +295,8 @@ async def chat(
 
         except Exception:
             logger.exception("SSE stream failed")
+            if full_answer and save_task is None:  # keep the part the user has already read
+                start_save()
             yield _sse(
                 "error", {"detail": "Nie udało się wygenerować odpowiedzi. Spróbuj ponownie."}
             )

@@ -17,17 +17,22 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 
 COPY . .
+# tiktoken downloads its vocabulary on first use, which fails in a network without outbound access.
+ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken
+RUN /opt/venv/bin/python -c "from app.services.tokenizer import encode; encode('x')"
 
 # ── Stage 2: runtime ───────────────────────────────────────────────────────
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
-    PATH="/opt/venv/bin:$PATH"
+    PATH="/opt/venv/bin:$PATH" \
+    TIKTOKEN_CACHE_DIR=/opt/tiktoken
 
 WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /app /app
+COPY --from=builder /opt/tiktoken /opt/tiktoken
 
 RUN groupadd -r app && useradd -r -g app -s /sbin/nologin app
 USER app

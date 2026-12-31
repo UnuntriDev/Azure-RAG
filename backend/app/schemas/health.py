@@ -9,3 +9,4 @@ class ReadinessResponse(BaseModel):
     status: str
     postgres: str
     redis: str
+    azure: str

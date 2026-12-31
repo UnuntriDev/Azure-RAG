@@ -142,3 +142,27 @@ async def test_app_refuses_foreign_origins_and_big_bodies_with_auth_on():
     assert big.status_code == 413
     # Without this header the browser hides the message from our own frontend.
     assert big.headers["Access-Control-Allow-Origin"] == OUR_SITE
+
+
+@pytest.mark.parametrize("sent", ["x" * 65, "a b", "zażółć", ""])
+async def test_unusable_correlation_id_is_replaced(sent):
+    """It goes into a 64-character column: a longer one would fail the save of the whole answer."""
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+
+    from app.middleware import CorrelationIdMiddleware
+
+    app = Starlette(routes=[Route("/", lambda _: PlainTextResponse("ok"))])
+    app.add_middleware(CorrelationIdMiddleware)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        kept = await client.get("/", headers={"X-Correlation-ID": "abc-123.DEF_4"})
+        replaced = await client.get("/", headers={"X-Correlation-ID": sent.encode()})
+    assert kept.headers["X-Correlation-ID"] == "abc-123.DEF_4"
+    assert len(replaced.headers["X-Correlation-ID"]) == 36
+
+
+def test_nul_is_removed_from_a_question():
+    from app.schemas.chat import ChatRequest
+
+    assert ChatRequest(question="a\x00b").question == "ab"

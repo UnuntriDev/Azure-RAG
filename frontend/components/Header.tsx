@@ -120,7 +120,7 @@ export function Header() {
 
   return (
     <header className="border-b border-border/60 bg-card/80 backdrop-blur-sm">
-      <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-center px-4 py-3">
+      <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-center px-2 py-3 sm:px-4">
         <Link
           href="/"
           className="justify-self-start transition-opacity hover:opacity-80"
@@ -130,11 +130,11 @@ export function Header() {
             alt="Azure RAG Assistant"
             width={288}
             height={192}
-            className="h-20 w-auto object-contain"
+            className="h-10 w-auto object-contain sm:h-20"
             priority
           />
         </Link>
-        <nav aria-label="Główna nawigacja" className="flex items-center gap-1 text-sm">
+        <nav aria-label="Główna nawigacja" className="flex items-center gap-0.5 text-xs sm:gap-1 sm:text-sm">
           {NAV.map(({ href, label }) => {
             const active = pathname === href;
             return (
@@ -143,7 +143,7 @@ export function Header() {
                 href={href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "rounded-full px-4 py-2 transition-colors duration-200",
+                  "rounded-full px-2.5 py-2 transition-colors duration-200 sm:px-4",
                   active
                     ? "bg-white/10 font-semibold text-sky-400"
                     : "font-medium text-gray-400 hover:text-gray-200",

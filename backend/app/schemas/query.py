@@ -1,11 +1,17 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+# Postgres cannot store NUL, so a question with one could never be saved.
+Question = Annotated[
+    str, AfterValidator(lambda s: s.replace("\x00", "")), Field(min_length=1, max_length=2000)
+]
 
 
 class QueryRequest(BaseModel):
-    question: str = Field(min_length=1, max_length=2000)
+    question: Question
 
 
 class Source(BaseModel):

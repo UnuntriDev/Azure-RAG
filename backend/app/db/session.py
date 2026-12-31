@@ -21,6 +21,7 @@ _POOL_RECYCLE_SECONDS = 180
 engine = create_async_engine(
     _settings.database_url,
     echo=False,
+    hide_parameters=True,  # a failed statement would log, and report, the user's text
     pool_pre_ping=True,
     pool_size=_POOL_SIZE,
     max_overflow=_MAX_OVERFLOW,

@@ -1,6 +1,7 @@
 """Per-request correlation id and access log, security headers, and request checks that must run
 before the body is read."""
 
+import re
 import time
 import uuid
 
@@ -37,9 +38,15 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+_CORRELATION_ID = re.compile(r"[\w.-]{1,64}", re.ASCII)
+
+
 class CorrelationIdMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        correlation_id = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+        # It is stored in a 64-character column and written to every log line.
+        correlation_id = request.headers.get("X-Correlation-ID", "")
+        if not _CORRELATION_ID.fullmatch(correlation_id):
+            correlation_id = str(uuid.uuid4())
 
         structlog.contextvars.clear_contextvars()
         structlog.contextvars.bind_contextvars(

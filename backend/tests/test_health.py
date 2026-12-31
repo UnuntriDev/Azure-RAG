@@ -1,6 +1,6 @@
 """Tests for /api/health and /api/ready endpoints."""
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from httpx import AsyncClient
 
@@ -12,7 +12,9 @@ async def test_liveness(client: AsyncClient):
 
 
 async def test_readiness_ok(client: AsyncClient):
-    resp = await client.get("/api/ready")
+    configured = MagicMock(azure_openai_endpoint="https://x", azure_search_endpoint="https://y")
+    with patch("app.routers.health.get_settings", return_value=configured):
+        resp = await client.get("/api/ready")
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
@@ -31,3 +33,12 @@ async def test_readiness_fails_without_postgres(client: AsyncClient):
     resp = await client.get("/api/ready")
     assert resp.status_code == 503
     assert resp.json()["postgres"] == "unavailable"
+
+
+async def test_readiness_fails_without_azure_endpoints(client: AsyncClient):
+    """A revision deployed without them would look healthy and fail every question."""
+    missing = MagicMock(azure_openai_endpoint="https://x", azure_search_endpoint="")
+    with patch("app.routers.health.get_settings", return_value=missing):
+        resp = await client.get("/api/ready")
+    assert resp.status_code == 503
+    assert resp.json()["azure"] == "not_configured"

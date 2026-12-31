@@ -36,9 +36,14 @@ export function useChatStream({ onConversationId }: Options) {
   const activeRef = useRef<AbortController | null>(null);
 
   const stop = useCallback(() => {
-    activeRef.current?.abort();
+    if (!activeRef.current) return;
+    activeRef.current.abort();
     activeRef.current = null;
     setIsStreaming(false);
+    // The server keeps the part generated so far, so it stays on screen as the answer.
+    setMessages((prev) =>
+      prev.map((m) => (m.streaming ? { ...m, streaming: false, toolActivity: null } : m)),
+    );
   }, []);
 
   useEffect(() => () => activeRef.current?.abort(), []);
@@ -91,5 +96,5 @@ export function useChatStream({ onConversationId }: Options) {
     }
   }
 
-  return { messages, isStreaming, send, replaceMessages };
+  return { messages, isStreaming, send, stop, replaceMessages };
 }

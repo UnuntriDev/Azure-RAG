@@ -10,7 +10,7 @@ import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from io import BytesIO, StringIO
-from itertools import batched
+from itertools import batched, zip_longest
 from zipfile import ZipFile
 
 from docx import Document as DocxDocument
@@ -49,6 +49,9 @@ MAX_GRID_SPAN = 63  # Word's column limit; python-docx allocates one entry per s
 MAX_DOCX_CELLS = 200_000
 MAX_CELLS = 20_000_000  # empty ones too: one stray cell in the last row pads a whole sheet
 MAX_TEXT_CHARS = 10_000_000
+
+# The default of 131 072 characters fails a file with one long text cell.
+csv_module.field_size_limit(MAX_TEXT_CHARS)
 
 
 def _ext(filename: str) -> str:
@@ -93,6 +96,9 @@ def _check_unpacked_size(ext: str, data: bytes) -> None:
 def parse_pdf(data: bytes) -> list[ParsedSegment]:
     """Per-page text via pypdf."""
     reader = PdfReader(BytesIO(data))
+    # Many PDFs are encrypted only against editing and open with an empty password.
+    if reader.is_encrypted and not reader.decrypt(""):
+        raise DocumentError("PDF jest chroniony hasłem. Zdejmij hasło i wgraj plik ponownie.")
     if len(reader.pages) > MAX_PDF_PAGES:
         raise DocumentError(f"PDF ma więcej niż {MAX_PDF_PAGES} stron. Podziel go na mniejsze.")
     segments: list[ParsedSegment] = []
@@ -150,12 +156,16 @@ def parse_docx(data: bytes) -> list[ParsedSegment]:
         rows: list[str] = []
         for row in table.rows:
             cells: list[str] = []
+            previous = None
             for cell in row.cells:
                 cell_count += 1
                 if cell_count > MAX_DOCX_CELLS:
                     raise too_wide
+                if cell._tc is previous:  # a merged cell comes back once per column it spans
+                    continue
+                previous = cell._tc
                 cells.append(cell.text.strip())
-                chars += len(cells[-1])  # a merged cell repeats its text
+                chars += len(cells[-1])
                 _check_text_size(chars)
             if any(cells):
                 rows.append(" | ".join(cells))
@@ -168,10 +178,18 @@ def parse_docx(data: bytes) -> list[ParsedSegment]:
 
 
 def _render_rows(header: list[str], rows: list[list[str]]) -> str:
-    """Render rows as "Kolumna: wartość | …" lines, so each value keeps its column name."""
+    """Render rows as "Kolumna: wartość | …" lines, so each value keeps its column name.
+
+    A value beyond the header's width, or under an empty header cell, is kept without a name:
+    a title row above the real header must not cost the columns to its right.
+    """
     lines: list[str] = []
     for row in rows:
-        pairs = [f"{h}: {v}" for h, v in zip(header, row, strict=False) if str(v).strip()]
+        pairs = [
+            f"{h}: {v}" if h.strip() else v
+            for h, v in zip_longest(header, row, fillvalue="")
+            if v.strip()
+        ]
         if pairs:
             lines.append(" | ".join(pairs))
     return "\n".join(lines).strip()
@@ -198,7 +216,9 @@ def _segments_from_rows(sheets: Iterable[tuple[str, Iterable[Sequence]]]) -> lis
                 # Counted before rendering: a repeated long header or shared string takes no
                 # memory until the rows are joined into text.
                 chars += sum(
-                    len(h) + len(v) for h, v in zip(header, values, strict=False) if v.strip()
+                    len(h) + len(v)
+                    for h, v in zip_longest(header, values, fillvalue="")
+                    if v.strip()
                 )
                 _check_text_size(chars)
                 lines.append(values)
@@ -207,6 +227,9 @@ def _segments_from_rows(sheets: Iterable[tuple[str, Iterable[Sequence]]]) -> lis
                 loc = f"{label} {first}–{first + len(window) - 1}"
                 segments.append(ParsedSegment(text=text, page=len(segments) + 1, location=loc))
             first += len(window)
+        if first == 2 and any(h.strip() for h in header):  # the only row is data, not a header
+            text = " | ".join(h for h in header if h.strip())
+            segments.append(ParsedSegment(text=text, page=len(segments) + 1, location=f"{label} 1"))
     return segments
 
 
@@ -247,12 +270,17 @@ def parse_csv(data: bytes) -> list[ParsedSegment]:
 def parse_document(filename: str, data: bytes) -> list[ParsedSegment]:
     """Dispatch by extension. validate_upload must be called first."""
     ext = _ext(filename)
-    if ext in (".docx", ".xlsx"):
-        _check_unpacked_size(ext, data)
     parsers = {".pdf": parse_pdf, ".docx": parse_docx, ".xlsx": parse_xlsx, ".csv": parse_csv}
     if ext not in parsers:
         raise ValueError(f"Unsupported file type: {ext or filename!r}")
-    segments = parsers[ext](data)
+    try:
+        if ext in (".docx", ".xlsx"):
+            _check_unpacked_size(ext, data)
+        segments = parsers[ext](data)
+    except DocumentError:
+        raise
+    except Exception as exc:  # the libraries' own errors are English and name internals
+        raise DocumentError("Nie można odczytać pliku. Może być uszkodzony.") from exc
     for segment in segments:
         # Postgres cannot store NUL in text or JSON, and a saved answer quotes this text.
         segment.text = segment.text.replace("\x00", "")

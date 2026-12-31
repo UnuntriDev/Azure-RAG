@@ -74,7 +74,7 @@ async def ingest(_engine, db_session):
     """Runs ingestion of a 150-chunk document; returns (index, document as saved or None)."""
     sessions = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
 
-    async def run(embed, parse=None, status="pending"):
+    async def run(embed, parse=None, status="pending", **options):
         doc_id = uuid.uuid4()
         async with sessions() as db:
             db.add(Document(id=doc_id, filename="a.pdf", blob_url="x", status=status))
@@ -92,7 +92,7 @@ async def ingest(_engine, db_session):
             patch.object(indexer, "parse_document", parse or (lambda *_: segments)),
             patch.object(indexer, "embed_texts", embed),
         ):
-            await indexer.ingest_document(doc_id)
+            await indexer.ingest_document(doc_id, **options)
         async with sessions() as db:
             return index, await db.get(Document, doc_id)
 
@@ -155,3 +155,50 @@ async def test_parsing_does_not_block_the_event_loop(ingest):
 
     (_, doc), _ = await asyncio.gather(ingest(_embed, parse), other_request())
     assert doc.status == "indexed"
+
+
+async def _busy(*_):
+    import httpx
+    import openai
+
+    raise openai.RateLimitError(
+        "host-name.openai.azure.com says slow down",
+        response=httpx.Response(429, request=httpx.Request("POST", "https://x")),
+        body=None,
+    )
+
+
+async def test_busy_service_reaches_the_worker_for_another_try(ingest):
+    with pytest.raises(Exception, match="slow down"):
+        await ingest(_busy, retry_transient=True)
+
+
+async def test_error_shown_to_the_user_names_no_internals(ingest):
+    _, doc = await ingest(_busy)
+    assert doc.status == "failed" and "chwilowo niedostępna" in doc.error_message
+
+    async def broken(*_):
+        raise RuntimeError("host-name.search.windows.net refused")
+
+    _, doc = await ingest(broken)
+    assert doc.error_message == "Nie udało się przetworzyć pliku."
+
+
+async def test_jobs_nobody_will_pick_up_are_marked_failed(_engine, db_session):
+    from datetime import UTC, datetime, timedelta
+
+    long_ago = datetime.now(UTC) - timedelta(hours=1)
+    stuck, fresh = uuid.uuid4(), uuid.uuid4()
+    db_session.add_all(
+        [
+            Document(id=stuck, filename="a", blob_url="", status="processing", updated_at=long_ago),
+            Document(id=fresh, filename="b", blob_url="", status="pending"),
+        ]
+    )
+    await db_session.commit()
+    sessions = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
+    with patch.object(indexer, "SessionLocal", sessions):
+        await indexer.fail_stale_documents()
+    async with sessions() as db:
+        assert (await db.get(Document, stuck)).status == "failed"
+        assert (await db.get(Document, fresh)).status == "pending"

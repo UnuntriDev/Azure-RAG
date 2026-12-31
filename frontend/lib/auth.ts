@@ -12,7 +12,7 @@ const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
 export const AUTH_ENABLED = Boolean(clientId);
 export const googleClientId = clientId;
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export interface UserInfo {
   sub: string;

@@ -40,7 +40,7 @@ export function DocumentList() {
   const queryClient = useQueryClient();
   const [analyzing, setAnalyzing] = useState<{ id: string; filename: string } | null>(null);
 
-  // Not plain ["documents"]: the chat caches a flat array under that key.
+  // Not plain ["documents"]: the chat caches one plain page under that key.
   const list = usePagedList(["documents", "pages"], api.listDocumentsPage, {
     pollWhile: (d) => d.status === "pending" || d.status === "processing",
   });
@@ -112,11 +112,14 @@ export function DocumentList() {
                 <Badge
                   variant={cfg.destructive ? "destructive" : "secondary"}
                   className={cfg.className}
-                  title={doc.error_message ?? undefined}
                 >
                   {cfg.spin && <Loader2 className="mr-1 size-3 animate-spin" />}
                   {cfg.label}
                 </Badge>
+                {/* Visible text: a tooltip never reaches touch and keyboard users. */}
+                {doc.error_message && (
+                  <p className="mt-1 max-w-[16rem] text-xs text-destructive">{doc.error_message}</p>
+                )}
               </TableCell>
               <TableCell className="text-right tabular-nums">{doc.chunk_count ?? "-"}</TableCell>
               <TableCell className="text-muted-foreground">{fmtDate(doc.created_at)}</TableCell>
