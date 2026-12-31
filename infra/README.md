@@ -9,8 +9,8 @@ variables.
 > This configuration passes `terraform validate` and `terraform test`, but has never been applied
 > to a real subscription. Running the commands below costs money.
 >
-> **Not covered yet:** a custom domain, and private networking for Redis and Key Vault (both
-> are reached over TLS with a key or the managed identity).
+> **Not covered yet:** private networking for Redis and Key Vault (both are reached over TLS with
+> a key or the managed identity).
 
 ## What gets created
 
@@ -23,10 +23,10 @@ variables.
 | Virtual network, 2 subnets, private DNS zone | `main.tf` | one subnet for the apps, one delegated to Postgres |
 | Postgres Flexible Server 16 | `main.tf` | `B_Standard_B1ms` Burstable, private address only |
 | Azure Managed Redis (`Balanced_B0`) | `main.tf` | search cache and the ingestion queue |
-| Key Vault (RBAC) | `main.tf` | holds the 6 runtime secrets; `Secrets User` granted to the identity |
+| Key Vault (RBAC) | `main.tf` | holds the 8 runtime secrets; `Secrets User` granted to the identity |
 | Container Apps environment | `apps.tf` | wired to Log Analytics, runs in the apps' subnet |
 | Backend Container App | `apps.tf` | 1-3 replicas, startup, liveness and readiness probes |
-| Worker Container App | `apps.tf` | same image, runs `python -m app.worker`, 1 replica |
+| Worker Container App | `apps.tf` | same image, runs `python -m app.worker`, 1-3 replicas, by the larger of queued and running jobs |
 | Static Web App (Free) | `main.tf` | hosts the Next.js static export |
 
 **Secret flow:** the apps read their secrets from Key Vault through the managed identity, so no
@@ -34,7 +34,8 @@ secret is stored in the Container App definition or the image. Terraform itself 
 it manages, secrets included, in its **state file**: keep the state storage private.
 
 **Sign-in is required.** `google_client_id` has no default and cannot be empty, because the API is
-public without it.
+public without it. By default any Google account may sign in: set `allowed_emails` to limit that to
+some addresses or domains.
 
 ## Prerequisites
 
@@ -128,28 +129,66 @@ az staticwebapp secrets list \
 
 Add `static_web_app_url` to the *Authorized JavaScript origins* of the Google OAuth client.
 
+## 4. Custom domains (needed for Safari and iOS)
+
+The frontend and the API get unrelated default hostnames, so the session cookie is a third-party
+cookie, which Safari blocks. Putting both under one domain fixes that. The examples use
+`app.example.com` and `api.example.com`. Sign-in does not work between steps 2 and 5, so do them in
+one go.
+
+1. After the first `apply`, run `terraform -chdir=infra output dns_records` and create these records
+   at your DNS provider, with your own names, in this order:
+
+   | Type | Name | Value |
+   |---|---|---|
+   | TXT | `asuid.api.example.com` | proves to Azure that you own the API's domain |
+   | CNAME | `api.example.com` | the backend's default hostname |
+   | CNAME | `app.example.com` | the Static Web App's default hostname |
+
+   The CNAMEs must point straight at Azure (at Cloudflare: "DNS only"), and must stay there, because
+   the certificate renews through them. If the domain has CAA records, add `0 issue "digicert.com"`.
+   Wait until `nslookup` shows all three: Azure checks them in the next step, which fails without them.
+2. Set `app_domain` and `api_domain` in `terraform.tfvars` and run `terraform -chdir=infra apply`.
+   This also adds the new origin to `CORS_ORIGINS` and switches the cookie to `SameSite=lax`. The
+   Static Web App gets its certificate by itself.
+3. Give the API its certificate, which can take 20 minutes. This is the one step Terraform cannot do:
+   the provider can add the domain, but not bind a free managed certificate to it.
+
+   ```bash
+   az containerapp hostname bind -g $RG -n <backend_app_name> --environment <name_prefix>-env \
+     --hostname api.example.com --validation-method CNAME
+   ```
+
+   Check it with `curl https://api.example.com/api/health`. If a later `apply` creates the domain
+   again, repeat this step.
+4. Add `https://app.example.com` to the *Authorized JavaScript origins* of the Google OAuth client.
+5. Set the repository variable `BACKEND_URL` to `https://api.example.com` and run the `CI` workflow
+   on `main`, which rebuilds the frontend. From now on use only `https://app.example.com`: signing in
+   on the default hostname no longer works.
+
 ## Notes
 
-- **Sign-in across two domains:** the Static Web App and the backend get different default
-  hostnames, so the session cookie is cross-site (`cookie_samesite = "none"`, the default here).
-  Browsers that block third-party cookies (Safari) will not stay signed in. To fix that, put both
-  under one custom domain (`app.example.com`, `api.example.com`), then set `cookie_samesite = "lax"`
-  and `cors_origins` to the frontend's new URL.
-- **CORS:** `cors_origins` defaults to the Static Web App's URL, so there is nothing to set after
-  the first deploy.
+- **CORS and the cookie:** `CORS_ORIGINS` and `COOKIE_SAMESITE` follow from `app_domain`, so there is
+  nothing to set by hand.
+- **Session secret:** Terraform generates it once. To sign everyone out, run
+  `terraform -chdir=infra apply -replace=random_password.session`, then restart the backend.
 - **Postgres network:** the server has no public address. Only the apps' subnet can reach it, so
   `psql` from your own machine will not connect: open a shell in the backend with
   `az containerapp exec`, or add a jump host to the network.
 - **TLS to Postgres:** the apps set `DB_SSL_REQUIRE=true`, which makes them refuse a non-TLS
-  connection. Migrations use asyncpg's default, which tries TLS first.
+  connection. Migrations run on the same engine, so they require TLS too.
 - **DB migrations:** the backend image runs `alembic upgrade head` on every start, under a
   database lock, so replicas starting together do not collide. The startup probe allows 150
   seconds for that.
 - **Worker:** each running job holds a lease in Redis, so the overlap of two workers during a
   deploy does not redo it. The first deploy of this version can still redo one job, because the
   old worker holds no lease.
-- **Connections:** each process keeps at most 4 database connections, so 3 replicas and the
-  worker fit the B1ms limit even while a deploy doubles them.
+- **Worker scaling:** Azure compares the number of queued and of running jobs with the number of
+  replicas every 30 seconds, and removes a spare one after 5 minutes. It may pick a busy one: that
+  worker finishes the file it is indexing and then stops. It gets 10 minutes; a job cut off
+  after that starts again on another replica.
+- **Connections:** B1ms leaves about 35 database connections to the app. A backend replica opens at
+  most 4 and a worker uses 1 at a time, so 3 + 3 replicas need 15, or 30 while a deploy doubles them.
 - **Search language:** a new index uses the Polish analyzer. An index created by an older version
   keeps its own: to switch, set a new `azure_search_index_name` and upload the documents again.
 - **Logs in Application Insights:** the message is one JSON string, so query it with

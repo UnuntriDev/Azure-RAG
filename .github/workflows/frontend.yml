@@ -1,7 +1,7 @@
 name: Deploy frontend
 
 # Required: Secret: AZURE_STATIC_WEB_APPS_API_TOKEN  (az staticwebapp secrets list ...)
-#           Variables: BACKEND_URL  (https://<backend-app>.<region>.azurecontainerapps.io),
+#           Variables: BACKEND_URL  (Terraform output `backend_url`: the API's custom domain, if set),
 #                      GOOGLE_CLIENT_ID  (same value as the backend's; shows the sign-in screen)
 
 on:

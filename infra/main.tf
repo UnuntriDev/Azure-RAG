@@ -22,7 +22,16 @@ locals {
     "azure-search-api-key"            = var.azure_search_api_key
     "azure-storage-connection-string" = var.azure_storage_connection_string
     "appinsights-connection-string"   = azurerm_application_insights.this.connection_string
+    "session-secret"                  = random_password.session.result
+    # The worker's scale rule needs the password on its own, not inside a URL.
+    "redis-key" = azurerm_managed_redis.this.default_database[0].primary_access_key
   }
+}
+
+# Signs the session cookie. Kept in the state, so it stays the same across deploys.
+resource "random_password" "session" {
+  length  = 64
+  special = false
 }
 
 # One identity for both apps: pulls images and reads secrets.
@@ -197,4 +206,12 @@ resource "azurerm_static_web_app" "web" {
   name                = "${var.name_prefix}-web-${local.suffix}"
   resource_group_name = local.rg
   location            = var.static_web_app_location
+}
+
+resource "azurerm_static_web_app_custom_domain" "web" {
+  count = var.app_domain == "" ? 0 : 1
+
+  static_web_app_id = azurerm_static_web_app.web.id
+  domain_name       = var.app_domain
+  validation_type   = "cname-delegation"
 }
