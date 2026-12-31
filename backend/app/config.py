@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     # ── Google OAuth (auth) ──
     # Leave empty to disable auth in local dev (all requests anonymous).
     google_client_id: str = ""
+    # Who may sign in: comma-separated addresses, or "@example.com" for a whole domain.
+    # Empty lets any Google account in.
+    allowed_emails: str = ""
+    # Signs the session cookie. Must be the same on every replica; without it each process makes
+    # up its own, so sessions end on restart.
+    session_secret: str = ""
 
     # ── Redis (cache) ──
     # Leave empty to disable caching (get/set become no-ops).

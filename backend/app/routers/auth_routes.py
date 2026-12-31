@@ -1,9 +1,19 @@
-"""Login, logout and /me. Login puts the Google ID token in an HttpOnly session cookie."""
+"""Login, logout and /me. Login trades a Google ID token for a session in an HttpOnly cookie."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 
-from app.auth import AUTH_ENABLED, SESSION_COOKIE, end_session, verify_id_token
+from app.auth import (
+    AUTH_ENABLED,
+    SESSION_COOKIE,
+    SESSION_SECONDS,
+    end_session,
+    google_id_token_claims,
+    is_allowed,
+    issue_session,
+    require_token_claims,
+    revoke,
+)
 from app.config import get_settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -23,7 +33,7 @@ class UserInfo(BaseModel):
 def _user_info(payload: dict) -> UserInfo:
     return UserInfo(
         sub=payload.get("sub", ""),
-        name=payload.get("name", payload.get("email", "User")),
+        name=payload.get("name") or payload.get("email") or "User",
         email=payload.get("email", ""),
         picture=payload.get("picture", ""),
     )
@@ -39,7 +49,7 @@ def _set_session_cookie(response: Response, token: str) -> None:
         samesite=s.cookie_samesite,
         domain=s.cookie_domain or None,
         path="/api",
-        max_age=3600,
+        max_age=SESSION_SECONDS,
     )
 
 
@@ -62,8 +72,19 @@ async def login(body: LoginRequest, response: Response) -> UserInfo:
             status_code=status.HTTP_404_NOT_FOUND, detail="Logowanie jest wyłączone."
         )
 
-    payload = await verify_id_token(body.id_token)
-    _set_session_cookie(response, body.id_token)
+    # Only a Google token signs in: a session token must not be able to renew itself.
+    payload = await google_id_token_claims(body.id_token)
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Nie udało się potwierdzić konta."
+        )
+    if not is_allowed(payload):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="To konto nie ma dostępu do aplikacji."
+        )
+    # One sign-in per Google token: a copy of it must not open more sessions, also after logout.
+    await revoke(body.id_token, payload)
+    _set_session_cookie(response, issue_session(payload))
     return _user_info(payload)
 
 
@@ -85,5 +106,5 @@ async def me(request: Request) -> UserInfo:
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Zaloguj się, aby kontynuować."
         )
 
-    payload = await verify_id_token(token)
+    payload = await require_token_claims(token)
     return _user_info(payload)
