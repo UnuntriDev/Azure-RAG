@@ -1,8 +1,9 @@
 "use client";
 
-import { Activity, AlertCircle, Bot, Loader2, Search } from "lucide-react";
+import { Activity, Bot, Loader2, Search } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { ErrorBox } from "@/components/ui/error-box";
 import { LoadMoreButton, usePagedList } from "@/components/ui/paged-list";
 import { api, ApiError } from "@/lib/api";
 import type { TraceSpan } from "@/types/api";
@@ -56,10 +57,9 @@ export function TraceList() {
 
   if (isError && !data) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-destructive/40 p-4 text-sm text-destructive">
-        <AlertCircle className="size-4" />
+      <ErrorBox>
         {error instanceof ApiError ? error.message : "Nie udało się pobrać śladów."}
-      </div>
+      </ErrorBox>
     );
   }
 

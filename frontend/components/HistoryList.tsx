@@ -1,25 +1,18 @@
 "use client";
 
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Loader2, MessageSquare } from "lucide-react";
+import { Loader2, MessageSquare } from "lucide-react";
 import Link from "next/link";
-import { toast } from "sonner";
 
-import { DeleteButton } from "@/components/ui/delete-button";
+import { DeleteConversationButton, useDeleteConversation } from "@/components/DeleteConversation";
+import { ErrorBox } from "@/components/ui/error-box";
 import { LoadMoreButton, usePagedList } from "@/components/ui/paged-list";
 import { api, ApiError } from "@/lib/api";
 
 export function HistoryList() {
-  const queryClient = useQueryClient();
-
   const list = usePagedList(["conversations"], api.listConversations);
   const { data: conversations, isLoading, isError, error } = list;
 
-  const del = useMutation({
-    mutationFn: (id: string) => api.deleteConversation(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["conversations"] }),
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Nie udało się usunąć rozmowy."),
-  });
+  const del = useDeleteConversation();
 
   if (isLoading) {
     return (
@@ -31,10 +24,9 @@ export function HistoryList() {
 
   if (isError && !conversations) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-destructive/40 p-4 text-sm text-destructive">
-        <AlertCircle className="size-4" />
+      <ErrorBox>
         {error instanceof ApiError ? error.message : "Nie udało się pobrać rozmów."}
-      </div>
+      </ErrorBox>
     );
   }
 
@@ -76,11 +68,7 @@ export function HistoryList() {
             >
               Otwórz
             </Link>
-            <DeleteButton
-              label={`Usuń rozmowę: ${c.title || "Bez tytułu"}`}
-              question={`Usunąć rozmowę „${c.title || "Bez tytułu"}”?`}
-              onConfirm={() => del.mutate(c.id)}
-            />
+            <DeleteConversationButton conversation={c} onConfirm={del.mutate} />
           </li>
         ))}
       </ul>
