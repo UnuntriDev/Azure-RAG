@@ -1,7 +1,8 @@
 """Offline eval runner: score the RAG pipeline against the golden set.
 
 Puts the documents in `corpus/` in a search index of their own, asks every question and deletes
-that index. Needs the Azure settings in .env; one run makes about 230 chat calls.
+that index. Needs the Azure settings in .env; one run makes about 230 chat calls. A run that is
+killed leaves its index, named <index>-eval-<8 characters>, behind.
 
 Run:  uv run python -m app.eval.runner
       uv run python -m app.eval.runner --prompt v2
@@ -16,11 +17,11 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.eval import metrics
 from app.eval.golden_set import GOLDEN, GoldenQuestion
 from app.services.generation.generator import generate_answer
-from app.services.generation.prompts import PROMPT_VERSION, get_prompt
+from app.services.generation.prompts import PROMPT_VERSION, format_chunk, get_prompt
 from app.services.ingestion.chunker import chunk_segments
 from app.services.ingestion.embedder import make_openai_client
 from app.services.ingestion.indexer import index_chunks
@@ -30,17 +31,23 @@ from app.services.storage.search import OP_TIMEOUT, make_index_client, make_sear
 
 CORPUS_DIR = Path(__file__).parent / "corpus"
 _REPORTS_DIR = Path(__file__).parent / "reports"
-_EXACT_KEYS = ["hit", "correct"]
-_JUDGE_KEYS = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"]
-_METRIC_KEYS = [*_EXACT_KEYS, "refusal", *_JUDGE_KEYS]
+_METRIC_KEYS = [
+    "hit",
+    "correct",
+    "refusal",
+    "faithfulness",
+    "answer_relevancy",
+    "context_precision",
+    "context_recall",
+]
 
 
-async def _index_corpus(search) -> None:
+async def _index_corpus(settings: Settings, search) -> None:
     """Returns once every chunk can be found."""
     total = 0
     for path in sorted(CORPUS_DIR.iterdir()):
         chunks = chunk_segments(parse_document(path.name, path.read_bytes()))
-        await index_chunks(str(uuid.uuid4()), None, path.name, chunks)
+        await index_chunks(settings, str(uuid.uuid4()), None, path.name, chunks)
         total += len(chunks)
     for _ in range(30):
         found = await search.search(
@@ -55,19 +62,17 @@ async def _index_corpus(search) -> None:
 @asynccontextmanager
 async def _corpus_index():
     """An index with only the corpus, deleted afterwards. Yields a client for it."""
-    # A copy of the settings object would not reach index_chunks, which reads the shared one.
     settings = get_settings()
-    app_index = settings.azure_search_index_name
-    settings.azure_search_index_name = f"{app_index}-eval"
+    # A name of its own for every run, so that it never deletes an index it did not create.
+    name = f"{settings.azure_search_index_name}-eval-{uuid.uuid4().hex[:8]}"
+    settings = settings.model_copy(update={"azure_search_index_name": name})
     index_client = make_index_client(settings)
     search = make_search_client(settings)
     try:
-        await index_client.delete_index(settings.azure_search_index_name)  # of an interrupted run
-        await _index_corpus(search)
+        await _index_corpus(settings, search)
         yield search
     finally:
-        await index_client.delete_index(settings.azure_search_index_name)
-        settings.azure_search_index_name = app_index
+        await index_client.delete_index(name)
         await index_client.close()
         await search.close()
 
@@ -79,7 +84,7 @@ async def _evaluate_one(client, search, settings, gq: GoldenQuestion, system_pro
     # The app's search without the semantic ranker, which a new index has no configuration for.
     chunks = await hybrid_search(search, client, embedding_deployment, gq.question, user_id=None)
     # With the names the answer cites: a judge who cannot see them calls every citation made up.
-    contexts = [f"({c['filename']}, {c['location']})\n{c['content']}" for c in chunks]
+    contexts = [format_chunk(c) for c in chunks]
     answer = await generate_answer(
         client, chat_deployment, gq.question, chunks, system_prompt=system_prompt
     )
@@ -90,7 +95,7 @@ async def _evaluate_one(client, search, settings, gq: GoldenQuestion, system_pro
         "answer": answer,
         "num_contexts": len(contexts),
     }
-    if gq.source is None:
+    if not gq.evidence:
         return row | {"refusal": metrics.correct(gq, answer)}
 
     # Sequential: parallel metric calls burst past the rate limit.
@@ -148,7 +153,7 @@ async def run(search, prompt_version: str = PROMPT_VERSION) -> dict:
     return report
 
 
-async def compare(versions: list[str]) -> None:
+async def evaluate(versions: list[str]) -> None:
     """Score one or more prompt versions against the golden set and diff their aggregates."""
     async with _corpus_index() as search:
         reports = [await run(search, v) for v in versions]
@@ -187,4 +192,4 @@ if __name__ == "__main__":
     group.add_argument("--compare", nargs="+", metavar="V", help="score & diff several versions")
     args = parser.parse_args()
 
-    asyncio.run(compare(args.compare or [args.prompt]))
+    asyncio.run(evaluate(args.compare or [args.prompt]))

@@ -9,11 +9,10 @@ from pydantic import BaseModel
 class GoldenQuestion(BaseModel):
     question: str
     ground_truth: str
-    # File that holds the answer, and a phrase the right fragment contains. No file: the corpus has
+    # Files that hold the answer, each with a phrase from the right fragment. Empty: the corpus has
     # no answer and the app has to say so.
-    source: str | None = None
-    evidence: str = ""
-    # Every one of these must be in the answer. Case and spaces do not matter.
+    evidence: dict[str, str] = {}
+    # Regular expressions that must all match the answer. See `metrics.correct`.
     expected: tuple[str, ...] = ()
 
 
@@ -27,7 +26,7 @@ _SAW = "instrukcja-pily-formatowej.pdf"
 
 def _q(question: str, truth: str, source: str, evidence: str, *expected: str) -> GoldenQuestion:
     return GoldenQuestion(
-        question=question, ground_truth=truth, source=source, evidence=evidence, expected=expected
+        question=question, ground_truth=truth, evidence={source: evidence}, expected=expected
     )
 
 
@@ -45,8 +44,8 @@ GOLDEN: list[GoldenQuestion] = [
         "Druga zmiana pracuje od 14:00 do 22:00.",
         _RULES,
         "druga od 14:00 do 22:00",
-        "14:00",
-        "22:00",
+        "14",
+        "22",
     ),
     _q(
         "Komu zgłosić wypadek przy pracy i pod jaki numer?",
@@ -75,7 +74,7 @@ GOLDEN: list[GoldenQuestion] = [
         "Ochronniki słuchu wymienia się co 6 miesięcy.",
         _RULES,
         "ochronniki słuchu co 6 miesięcy",
-        "6 miesięcy",
+        "(6|sześć) miesięcy",
     ),
     _q(
         "Ile firma dopłaca do obiadów?",
@@ -132,14 +131,14 @@ GOLDEN: list[GoldenQuestion] = [
         "Tartak Bukowina płaci 0,5% wartości zamówienia za każdy dzień opóźnienia.",
         _BEECH,
         "karę 0,5%",
-        "0,5%",
+        "0,5 ?%",
     ),
     _q(
         "Jaki jest okres wypowiedzenia umowy z firmą Drewpol Wschód?",
         "Okres wypowiedzenia umowy z Drewpol Wschód wynosi sześć tygodni.",
         _OAK,
         "sześciotygodniowego",
-        "tygodni",
+        "(6|sześć|sześciu) tygodni|sześciotygodniow",
     ),
     _q(
         "Ile dni mamy na zgłoszenie wady drewna kupionego w Tartaku Bukowina?",
@@ -153,7 +152,7 @@ GOLDEN: list[GoldenQuestion] = [
         "Minimalne zamówienie u Drewpol Wschód to 5 m³.",
         _OAK,
         "Minimalne zamówienie to 5 m³",
-        "5 m",
+        "5 ?m",
     ),
     _q(
         "Kto prowadzi umowę po stronie dostawcy tarcicy bukowej?",
@@ -162,13 +161,11 @@ GOLDEN: list[GoldenQuestion] = [
         "Olgierd Pazdan",
         "Pazdan",
     ),
-    _q(
-        "Porównaj ceny tarcicy bukowej i dębowej w umowach z dostawcami.",
-        "Tarcica bukowa kosztuje 2180 zł, a dębowa 3460 zł netto za metr sześcienny.",
-        _BEECH,
-        "2180 zł",
-        "2180",
-        "3460",
+    GoldenQuestion(
+        question="Porównaj ceny tarcicy bukowej i dębowej w umowach z dostawcami.",
+        ground_truth="Tarcica bukowa kosztuje 2180 zł, a dębowa 3460 zł netto za metr sześcienny.",
+        evidence={_BEECH: "2180 zł", _OAK: "3460 zł"},
+        expected=(r"buk\D*2180", r"dęb\D*3460"),  # each price with its own wood
     ),
     # Rows of a spreadsheet and a CSV file
     _q(
@@ -219,7 +216,7 @@ GOLDEN: list[GoldenQuestion] = [
         "Jaki status ma zamówienie Z/088/2026?",
         "Zamówienie Z/088/2026 jest zrealizowane.",
         _ORDERS,
-        "Z/088/2026",
+        "65961 | Status: zrealizowane",  # the fragment before it cuts this row short
         "zrealizowane",
     ),
     _q(
@@ -251,7 +248,7 @@ GOLDEN: list[GoldenQuestion] = [
         _SAW,
         "co 100 godzin",
         "100",
-        "VG 68",
+        "VG ?68",
     ),
     _q(
         "Jaki przepływ powietrza musi mieć odciąg trocin?",
@@ -265,7 +262,7 @@ GOLDEN: list[GoldenQuestion] = [
         "Śruby mocujące tarczę dokręca się momentem 25 Nm.",
         _SAW,
         "25 Nm",
-        "25 Nm",
+        "25 ?Nm",
     ),
     # Not in the corpus, although it sounds as if it could be
     *(

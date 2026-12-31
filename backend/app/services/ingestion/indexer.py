@@ -112,10 +112,9 @@ async def _ensure_index_once(settings: Settings) -> None:
 
 
 async def index_chunks(
-    document_id: str, user_id: str | None, filename: str, chunks: list[Chunk]
+    settings: Settings, document_id: str, user_id: str | None, filename: str, chunks: list[Chunk]
 ) -> None:
     """Embed the chunks and put them in the search index under this owner."""
-    settings = get_settings()
     await _ensure_index_once(settings)
 
     openai_client = make_openai_client(settings)
@@ -181,7 +180,7 @@ async def ingest_document(document_id: uuid.UUID, *, retry_transient: bool = Fal
         if not chunks:
             raise DocumentError("Brak tekstu w dokumencie (skan albo pusty plik?)")
 
-        await index_chunks(str(document_id), user_id, filename, chunks)
+        await index_chunks(settings, str(document_id), user_id, filename, chunks)
 
         if not await set_status(
             document_id, "indexed", chunk_count=len(chunks), error_message=None

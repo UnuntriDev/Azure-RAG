@@ -12,8 +12,8 @@ from app.services.cache import SEARCH_TTL, get_cached, search_key, search_versio
 from app.services.ingestion.embedder import embed_texts
 from app.services.storage.search import OP_TIMEOUT
 
-# Both measured with app/eval: with 5 results from 5 neighbours the fragment with the answer was
-# missing for 3 questions in 32, with these for none.
+# Both measured with app/eval: with 5 results from 5 neighbours the answer was missing for 4
+# questions in 32, with these for none.
 TOP_K = 8
 # How many vector matches take part in the fusion. A short list drops fragments that both searches
 # rank fairly well, which is what the fusion is there to find.
