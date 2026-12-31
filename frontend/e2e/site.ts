@@ -16,7 +16,6 @@ export const json = (body: unknown, status = 200) => (route: Route) =>
 const EMPTY = { items: [], next_cursor: null };
 const DEFAULTS: Api = {
   "GET /api/documents": json(EMPTY),
-  "GET /api/conversations": json(EMPTY),
   "GET /api/chat": json(EMPTY),
   "GET /api/traces": json(EMPTY),
   "GET /api/prompts": json([]),

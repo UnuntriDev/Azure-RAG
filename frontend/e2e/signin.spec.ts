@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import type { UserInfo } from "../lib/auth";
+
 import { json, openSite, type Api } from "./site";
 
-const USER = { sub: "u1", name: "Ola Nowak", email: "ola@example.com", picture: "" };
+const USER: UserInfo = { sub: "u1", name: "Ola Nowak", email: "ola@example.com", picture: "" };
 const DEFAULT_ERROR = "Nie udało się zalogować. Spróbuj ponownie.";
 
 /** The app on its sign-in screen, with a stand-in for the script behind Google's button. */
