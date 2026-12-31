@@ -103,7 +103,7 @@ def search_key(
     doc_ids: list[str] | None,
     top_k: int,
     semantic: bool,
-    version: int = 0,
+    version: int,
 ) -> str:
     """Cache key covering everything that changes the result, including whose search it is."""
     scope = sorted(doc_ids) if doc_ids is not None else None

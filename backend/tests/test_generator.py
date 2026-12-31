@@ -1,6 +1,12 @@
-"""Tests for build_messages (no Azure calls)."""
+"""Tests for build_messages and the follow-up rewrite (no Azure calls)."""
 
-from app.services.generation.generator import build_messages
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from openai import OpenAIError
+
+from app.services.generation.generator import build_messages, standalone_question
 from app.services.generation.prompts import NOT_FOUND_MESSAGE, SYSTEM_PROMPT, get_prompt
 
 
@@ -89,3 +95,24 @@ class TestPrompts:
 
     def test_not_found_message_is_polish(self):
         assert "znalazłem" in NOT_FOUND_MESSAGE
+
+
+def _reply(text, finish_reason="stop"):
+    message = SimpleNamespace(content=text)
+    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish_reason)])
+
+
+@pytest.mark.parametrize(
+    ("outcome", "searched"),
+    [
+        (_reply("Jaki jest czynsz w umowie B?"), "Jaki jest czynsz w umowie B?"),
+        (_reply("Jaki jest czynsz w", finish_reason="length"), "A w umowie B?"),  # cut off
+        (_reply(""), "A w umowie B?"),
+        (OpenAIError("throttled"), "A w umowie B?"),  # the answer must not fail with the helper
+    ],
+)
+async def test_follow_up_rewrite_falls_back_to_the_question(outcome, searched):
+    client = MagicMock()
+    client.chat.completions.create = AsyncMock(side_effect=[outcome])
+    history = [{"role": "user", "content": "Jaki jest czynsz w umowie A?"}]
+    assert await standalone_question(client, "gpt", history, "A w umowie B?") == searched

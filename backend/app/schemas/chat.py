@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.query import Question
 
@@ -14,8 +14,8 @@ class ChatRequest(BaseModel):
     # Answer-style prompt version (see prompts.PROMPT_VERSIONS); falls back to default if unknown.
     prompt_version: str = "v1"
     # Limits retrieval to these documents. None searches all of the caller's documents,
-    # an empty list searches none.
-    document_ids: list[uuid.UUID] | None = None
+    # an empty list searches none. The chat page picks from one page of the document list (50).
+    document_ids: list[uuid.UUID] | None = Field(default=None, max_length=50)
 
 
 class MessageRead(BaseModel):

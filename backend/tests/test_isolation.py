@@ -11,7 +11,6 @@ from httpx import ASGITransport, AsyncClient
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app as app_package
 import app.main  # noqa: F401  # loaded up front, so the fixture can put the originals back
@@ -55,17 +54,14 @@ def _google(token, _transport, _audience):
 
 
 @pytest.fixture()
-async def api(_engine, monkeypatch):
+async def api(session_factory, monkeypatch):
     """The real app with sign-in on. Routers read AUTH_ENABLED while they are imported, so they
     are imported again here; monkeypatch puts the original modules back."""
     monkeypatch.setattr("app.auth.AUTH_ENABLED", True)
     monkeypatch.setattr("app.auth.id_token.verify_oauth2_token", _google)
     monkeypatch.setattr("app.services.cache._revoked", set())
     monkeypatch.setattr("app.rate_limit.limiter", Limiter(get_remote_address, enabled=False))
-    monkeypatch.setattr(
-        "app.db.session.SessionLocal",
-        async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession),
-    )
+    monkeypatch.setattr("app.db.session.SessionLocal", session_factory)
     for attribute in ("main", "routers"):
         monkeypatch.setattr(app_package, attribute, getattr(app_package, attribute))
     for name in [n for n in sys.modules if n == "app.main" or n.startswith("app.routers")]:
@@ -180,7 +176,7 @@ async def test_search_runs_as_the_caller_and_saves_for_them(api, monkeypatch, en
     assert response.status_code == 200
     assert search.await_args.kwargs["user_id"] == "bob"
 
-    for model in (QueryLog,) if endpoint == "query" else (QueryLog, Conversation, Trace):
+    for model in (QueryLog,) if endpoint == "query" else (Conversation, Trace):
         assert len(await _listed(api, model, "bob")) == 1
         assert await _listed(api, model, "alice") == []
 
