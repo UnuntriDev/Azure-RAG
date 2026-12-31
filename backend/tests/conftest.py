@@ -69,15 +69,50 @@ async def _engine():
 
 
 @pytest.fixture()
-async def db_session(_engine) -> AsyncGenerator[AsyncSession, None]:
+def session_factory(_engine) -> async_sessionmaker[AsyncSession]:
+    """Stands in for app.db.session.SessionLocal, with the same options."""
+    return async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
+
+
+@pytest.fixture()
+def expiring_session_factory(_engine) -> async_sessionmaker[AsyncSession]:
+    """Sessions that reload every row after a commit, so code relying on stale rows fails."""
+    return async_sessionmaker(_engine, expire_on_commit=True, class_=AsyncSession)
+
+
+@pytest.fixture()
+async def db_session(session_factory) -> AsyncGenerator[AsyncSession, None]:
     """Session for inserting test data."""
-    factory = async_sessionmaker(_engine, expire_on_commit=False, class_=AsyncSession)
-    async with factory() as session:
+    async with session_factory() as session:
         yield session
 
 
 @pytest.fixture()
-async def client(_engine, db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
+def indexer_without_azure():
+    """Builds the patch under which ingest_document runs against fakes instead of Azure."""
+    from app.services.ingestion import indexer
+
+    def build(sessions, search_client, parse, embed):
+        return patch.multiple(
+            indexer,
+            SessionLocal=sessions,
+            make_blob_service_client=MagicMock(return_value=AsyncMock()),
+            make_openai_client=MagicMock(return_value=AsyncMock()),
+            make_index_client=MagicMock(return_value=AsyncMock()),
+            make_search_client=MagicMock(return_value=search_client),
+            ensure_index=AsyncMock(),
+            download_file=AsyncMock(return_value=b""),
+            parse_document=parse,
+            embed_texts=embed,
+        )
+
+    return build
+
+
+@pytest.fixture()
+async def client(
+    expiring_session_factory, db_session: AsyncSession
+) -> AsyncGenerator[AsyncClient, None]:
     """HTTPX async test client with DB + Azure service mocks injected."""
     with (
         patch("app.auth.AUTH_ENABLED", False),
@@ -91,10 +126,8 @@ async def client(_engine, db_session: AsyncSession) -> AsyncGenerator[AsyncClien
         app = create_app()
 
         # Endpoint gets its own session (separate identity map, same underlying DB via StaticPool).
-        endpoint_factory = async_sessionmaker(_engine, expire_on_commit=True, class_=AsyncSession)
-
         async def override_db():
-            async with endpoint_factory() as session:
+            async with expiring_session_factory() as session:
                 yield session
 
         mock_blob = MagicMock()
