@@ -8,5 +8,8 @@ azure_search_endpoint = "https://<your-search>.search.windows.net"
 
 google_client_id = "<id>.apps.googleusercontent.com"
 
+# Who may sign in: addresses or whole domains. Unset, any Google account may.
+# allowed_emails = "user@example.com,@example.com"
+
 # Set after the first image is pushed (README.md, step 2).
 backend_image = "<registry>.azurecr.io/azure-rag-backend:latest"

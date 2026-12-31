@@ -110,19 +110,38 @@ variable "google_client_id" {
   }
 }
 
-variable "cookie_samesite" {
-  description = "Use \"none\" while the frontend and the API are on different sites (the default Azure hostnames). Use \"lax\" once both are under one custom domain."
+variable "allowed_emails" {
+  description = "Who may sign in: comma-separated addresses, or \"@example.com\" for a whole domain. Empty lets any Google account in."
   type        = string
-  default     = "none"
+  default     = ""
+}
+
+# ── Custom domains (optional, README.md section 4) ──
+
+variable "app_domain" {
+  description = "Subdomain for the frontend, e.g. app.example.com. Create the records from the dns_records output before setting it."
+  type        = string
+  default     = ""
 
   validation {
-    condition     = contains(["none", "lax", "strict"], var.cookie_samesite)
-    error_message = "Use none, lax or strict."
+    condition     = var.app_domain == "" || can(regex("^([a-z0-9-]+\\.){2,}[a-z]{2,}$", var.app_domain))
+    error_message = "Use a lowercase subdomain without https://, e.g. app.example.com. A CNAME record cannot sit on the bare domain."
   }
 }
 
-variable "cors_origins" {
-  description = "Comma-separated origins allowed to call the API. Empty means the Static Web App's default URL. Set it when the frontend gets a custom domain."
+variable "api_domain" {
+  description = "Subdomain for the API, under the same domain as app_domain, e.g. api.example.com."
   type        = string
   default     = ""
+
+  validation {
+    condition     = var.api_domain == "" || can(regex("^([a-z0-9-]+\\.){2,}[a-z]{2,}$", var.api_domain))
+    error_message = "Use a lowercase subdomain without https://, e.g. api.example.com. A CNAME record cannot sit on the bare domain."
+  }
+
+  # With SameSite=lax the browser drops the session cookie unless both are one site.
+  validation {
+    condition     = (var.app_domain == "") == (var.api_domain == "") && try(regex("[^.]+\\.[^.]+$", var.app_domain) == regex("[^.]+\\.[^.]+$", var.api_domain), true)
+    error_message = "Set app_domain and api_domain together, under the same domain."
+  }
 }
