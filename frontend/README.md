@@ -43,5 +43,6 @@ NEXT_PUBLIC_SHOW_TRACES=false
 
 ```bash
 npm run lint
+npm test               # citation matching, Node.js 24+
 npm run build          # also type-checks
 ```

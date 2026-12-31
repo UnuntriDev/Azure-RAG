@@ -1,5 +1,6 @@
 """Tests for the Redis-based ingestion queue (app.worker)."""
 
+import asyncio
 import uuid
 from unittest.mock import AsyncMock, patch
 
@@ -93,6 +94,46 @@ class TestConsume:
         ingest.assert_awaited_once_with(doc_id)
         assert await _is_empty(redis)
 
+    async def test_job_of_a_live_worker_is_left_alone(self, redis):
+        """During a rolling deploy the new worker starts while the old one is still busy."""
+        doc_id = uuid.uuid4()
+        await redis.lpush(worker.QUEUE_KEY, str(doc_id))
+        new_worker_ingest = AsyncMock()
+
+        async def ingest(_):
+            await asyncio.wait_for(asyncio.shield(renewed.wait()), 5)
+            await _run_until_idle(redis, new_worker_ingest)
+
+        renewed = asyncio.Event()
+        real_set = redis.set
+
+        async def set_(key, *args, nx=False, **kwargs):
+            # The first lease runs out at once, so only its renewal can protect the job.
+            result = await real_set(key, *args, nx=nx, **kwargs)
+            if nx:
+                await redis.delete(key)
+            else:
+                renewed.set()
+            return result
+
+        with (
+            patch.object(worker, "_RENEW_SECONDS", 0.01),
+            patch.object(redis, "set", set_),
+        ):
+            await _run_until_idle(redis, ingest)
+        new_worker_ingest.assert_not_awaited()
+        assert await _is_empty(redis)
+
+    async def test_second_delivery_of_a_running_job_is_not_started(self, redis):
+        raw = str(uuid.uuid4())
+        await redis.set(worker.LEASE_KEY + raw, "1")
+        await redis.lpush(worker.PROCESSING_KEY, raw)
+        ingest = AsyncMock()
+        with patch.object(worker, "ingest_document", ingest):
+            await worker._process_one(redis, raw)
+        ingest.assert_not_awaited()
+        assert await redis.lrange(worker.PROCESSING_KEY, 0, -1) == [raw]
+
     async def test_database_outage_does_not_lose_the_job(self, redis):
         doc_id = uuid.uuid4()
         await redis.lpush(worker.QUEUE_KEY, str(doc_id))
@@ -123,7 +164,7 @@ class TestConsume:
 
         down = AsyncMock(side_effect=RedisConnectionError("down"))
         with (
-            patch.object(redis, "lmove", down),
+            patch.object(redis, "lrange", down),
             patch.object(redis, "blmove", down),
             patch.object(worker.asyncio, "sleep", sleep),
             pytest.raises(_Idle),

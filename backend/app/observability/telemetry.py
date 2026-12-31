@@ -1,5 +1,4 @@
-"""Optional export of HTTP request telemetry to Application Insights. The app's structlog output
-goes to stdout only, and the worker does not call this.
+"""Optional export of HTTP requests and log records to Application Insights.
 
 The timeline shown in the app does not depend on this: observability/tracer.py stores it in
 Postgres.

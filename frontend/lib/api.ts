@@ -36,9 +36,19 @@ function errorMessage(status: number, statusText: string, body: unknown): string
   return statusText || `Błąd serwera (${status}).`;
 }
 
+/** Every failed response passes through here, so this is where an expired session is noticed. */
+function apiError(status: number, statusText: string, body: unknown): ApiError {
+  if (status === 401) window.dispatchEvent(new Event("auth:expired"));
+  return new ApiError(status, errorMessage(status, statusText, body));
+}
+
 async function toApiError(res: Response): Promise<ApiError> {
   const body: unknown = await res.json().catch(() => null);
-  return new ApiError(res.status, errorMessage(res.status, res.statusText, body));
+  return apiError(res.status, res.statusText, body);
+}
+
+function requestPage<T>(path: string, cursor: string | null): Promise<CursorPage<T>> {
+  return request(cursor ? `${path}?cursor=${encodeURIComponent(cursor)}` : path);
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -78,7 +88,7 @@ async function uploadWithProgress<T>(
       } catch {
         // not JSON, so there is no detail to show
       }
-      reject(new ApiError(xhr.status, errorMessage(xhr.status, xhr.statusText, body)));
+      reject(apiError(xhr.status, xhr.statusText, body));
     };
     xhr.onerror = () => reject(new ApiError(0, "Błąd sieci podczas wysyłania."));
     xhr.send(form);
@@ -161,6 +171,7 @@ async function chatStream(
 
 export const api = {
   listDocuments: () => request<CursorPage<DocumentRead>>("/api/documents").then((p) => p.items),
+  listDocumentsPage: (cursor: string | null) => requestPage<DocumentRead>("/api/documents", cursor),
   uploadDocument: (file: File, onProgress?: (pct: number) => void) => {
     const form = new FormData();
     form.append("file", file);
@@ -175,9 +186,9 @@ export const api = {
   analyzeDocument: (id: string) =>
     request<DocumentAnalysis>(`/api/documents/${id}/analyze`, { method: "POST" }),
   listPromptVersions: () => request<PromptVersion[]>("/api/prompts"),
-  listTraces: () => request<CursorPage<TraceRead>>("/api/traces").then((p) => p.items),
+  listTraces: (cursor: string | null) => requestPage<TraceRead>("/api/traces", cursor),
   chatStream,
-  listConversations: () => request<CursorPage<ConversationRead>>("/api/chat").then((p) => p.items),
+  listConversations: (cursor: string | null) => requestPage<ConversationRead>("/api/chat", cursor),
   getConversation: (id: string) => request<ConversationDetail>(`/api/chat/${id}`),
   deleteConversation: (id: string) =>
     request<void>(`/api/chat/${id}`, { method: "DELETE" }),

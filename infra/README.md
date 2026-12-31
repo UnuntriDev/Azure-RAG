@@ -1,14 +1,15 @@
 # Deployment
 
 Terraform for hosting the app on Azure. It creates the **hosting layer**: identity, container
-registry, Postgres, Redis, Key Vault, the backend and worker Container Apps, and a Static Web App.
+registry, Postgres, Redis, Key Vault, Application Insights, the backend and worker Container Apps,
+and a Static Web App.
 Azure OpenAI, AI Search and Blob must already exist (see `docs/azure-setup.md`) and are passed in as
 variables.
 
 > This configuration passes `terraform validate` and `terraform test`, but has never been applied
 > to a real subscription. Running the commands below costs money.
 >
-> **Not covered yet:** Application Insights, private networking for Postgres, and a custom domain.
+> **Not covered yet:** private networking for Postgres, and a custom domain.
 
 ## What gets created
 
@@ -16,13 +17,14 @@ variables.
 |---|---|---|
 | User-assigned managed identity | `main.tf` | one identity for both apps: pulls images, reads secrets |
 | Log Analytics workspace | `main.tf` | Container Apps logs |
+| Application Insights | `main.tf` | requests, logs and errors from both apps |
 | Container Registry (Basic) | `main.tf` | admin user off; `AcrPull` granted to the identity |
 | Postgres Flexible Server 16 | `main.tf` | `B_Standard_B1ms` Burstable |
 | Azure Managed Redis (`Balanced_B0`) | `main.tf` | search cache and the ingestion queue |
-| Key Vault (RBAC) | `main.tf` | holds the 5 runtime secrets; `Secrets User` granted to the identity |
+| Key Vault (RBAC) | `main.tf` | holds the 6 runtime secrets; `Secrets User` granted to the identity |
 | Container Apps environment | `apps.tf` | wired to Log Analytics |
 | Backend Container App | `apps.tf` | 1-3 replicas, startup, liveness and readiness probes |
-| Worker Container App | `apps.tf` | same image, runs `python -m app.worker`, exactly 1 replica |
+| Worker Container App | `apps.tf` | same image, runs `python -m app.worker`, 1 replica |
 | Static Web App (Free) | `main.tf` | hosts the Next.js static export |
 
 **Secret flow:** the apps read their secrets from Key Vault through the managed identity, so no
@@ -65,7 +67,7 @@ terraform -chdir=infra init \
 Copy `terraform.tfvars.example` to `terraform.tfvars` and fill it in. Secrets come from your shell:
 
 ```bash
-export TF_VAR_postgres_admin_password='<16+ letters and digits>'
+export TF_VAR_postgres_admin_password='<16+ characters, no spaces>'
 export TF_VAR_azure_openai_api_key='...'
 export TF_VAR_azure_search_api_key='...'
 export TF_VAR_azure_storage_connection_string='...'
@@ -96,12 +98,14 @@ out new images, and `terraform apply` leaves the running image alone.
 
 ## 3. Wire up CI/CD (GitHub Actions)
 
-Two workflows deploy on push to `main`: `.github/workflows/backend.yml` (build the image in the
-registry, then roll the backend and the worker) and `frontend.yml` (build the static export, upload
-it to the Static Web App).
+Two workflows deploy after the `CI` workflow passes on `main`, and they deploy the commit CI
+tested: `.github/workflows/backend.yml` (build the image in the registry, then roll the backend and
+the worker) and `frontend.yml` (build the static export, upload it to the Static Web App). A push
+that changes only documentation runs neither. To deploy again without a new commit, run the `CI`
+workflow by hand on `main`.
 
 **Backend: OIDC auth (no stored secret).** Create an app registration with a federated credential
-for this repo. Do not reuse the apps' own identity, which should not be able to change the resource
+for this repo, with the subject `repo:<owner>/<repo>:ref:refs/heads/main`. Do not reuse the apps' own identity, which should not be able to change the resource
 group. Grant it `Contributor` + `AcrPush` on the resource group, then set:
 
 - Secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
@@ -135,11 +139,18 @@ Add `static_web_app_url` to the *Authorized JavaScript origins* of the Google OA
   subscription, reach the server. Use VNet integration before storing real data.
 - **TLS to Postgres:** the apps set `DB_SSL_REQUIRE=true`, which makes them refuse a non-TLS
   connection. Migrations use asyncpg's default, which tries TLS first.
-- **DB migrations:** the backend image runs `alembic upgrade head` on every start. The startup
-  probe allows 150 seconds for that.
-- **Worker:** keep it at one replica. A second worker takes over jobs the first is still
-  processing (`backend/app/worker.py`).
-- **Deploys:** the deploy workflows start on every push to `main` and do not wait for CI.
+- **DB migrations:** the backend image runs `alembic upgrade head` on every start, under a
+  database lock, so replicas starting together do not collide. The startup probe allows 150
+  seconds for that.
+- **Worker:** each running job holds a lease in Redis, so the overlap of two workers during a
+  deploy does not redo it. The first deploy of this version can still redo one job, because the
+  old worker holds no lease.
+- **Connections:** each process keeps at most 4 database connections, so 3 replicas and the
+  worker fit the B1ms limit even while a deploy doubles them.
+- **Search language:** a new index uses the Polish analyzer. An index created by an older version
+  keeps its own: to switch, set a new `azure_search_index_name` and upload the documents again.
+- **Logs in Application Insights:** the message is one JSON string, so query it with
+  `parse_json(message)`.
 - **Check without deploying:** `terraform -chdir=infra init -backend=false`, then
   `terraform -chdir=infra validate` and `terraform -chdir=infra test`. The tests plan against a
   mocked provider, need no Azure account and cost nothing. CI runs the same commands.

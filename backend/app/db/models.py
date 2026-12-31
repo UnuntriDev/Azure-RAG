@@ -37,10 +37,7 @@ class Document(Base):
         onupdate=func.now(),
     )
 
-    __table_args__ = (
-        Index("ix_documents_status_created_at", "status", "created_at"),
-        Index("ix_documents_user_id_created_at", "user_id", "created_at"),
-    )
+    __table_args__ = (Index("ix_documents_user_id_created_at", "user_id", "created_at"),)
 
 
 class Conversation(Base):

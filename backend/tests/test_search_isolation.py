@@ -126,6 +126,19 @@ async def test_ingestion_stores_the_owner_with_every_chunk(_engine, db_session):
     assert doc.status == "indexed"
 
 
+async def test_existing_index_keeps_its_analyzer():
+    """Azure AI Search refuses to change it, so trying would break every startup and ingest."""
+    old = build_index("docs")
+    content = next(f for f in old.fields if f.name == "content")
+    assert content.analyzer_name == "pl.microsoft"
+    content.analyzer_name = None
+    index_client = SimpleNamespace(
+        get_index=AsyncMock(return_value=old), create_or_update_index=AsyncMock()
+    )
+    await ensure_index(index_client, "docs")
+    index_client.create_or_update_index.assert_not_awaited()
+
+
 async def test_existing_index_gains_the_owner_field_and_keeps_its_settings():
     old = build_index("docs")
     old.fields = [f for f in old.fields if f.name != "user_id"]

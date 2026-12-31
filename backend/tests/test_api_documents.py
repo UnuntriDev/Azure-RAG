@@ -8,7 +8,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Document
+from app.auth import get_current_user
+from app.db.models import Conversation, Document, Message, QueryLog
 
 
 async def _insert_doc(
@@ -101,3 +102,60 @@ async def test_only_an_abandoned_ingestion_can_be_deleted(
     with patch("app.routers.documents.delete_document_chunks", AsyncMock(return_value=0)):
         resp = await client.delete(f"/api/documents/{doc.id}")
     assert resp.status_code == expected
+
+
+async def test_delete_erases_the_text_saved_with_answers(
+    client: AsyncClient, db_session: AsyncSession
+):
+    doc = await _insert_doc(db_session, user_id="alice")
+    other = await _insert_doc(db_session, user_id="alice")
+    sources = [
+        {"document_id": str(d.id), "filename": d.filename, "location": "s. 1", "content": "tajne"}
+        for d in (doc, other)
+    ]
+    conv = Conversation(id=uuid.uuid4(), user_id="alice")
+    db_session.add(conv)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            Message(conversation_id=conv.id, role="user", content="q"),
+            Message(conversation_id=conv.id, role="assistant", content="a", sources=sources),
+            QueryLog(
+                user_id="alice",
+                question="q",
+                answer="a",
+                sources=sources,
+                prompt_version="v1",
+                latency_ms=1,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    client._transport.app.dependency_overrides[get_current_user] = lambda: "alice"
+    assert (await client.delete(f"/api/documents/{doc.id}")).status_code == 204
+
+    logs = (await client.get("/api/query/logs")).json()["items"]
+    messages = (await client.get(f"/api/chat/{conv.id}")).json()["messages"]
+    saved = [logs[0]["sources"], next(m["sources"] for m in messages if m["sources"])]
+    for erased, kept in saved:
+        assert (erased["content"], erased["filename"], erased["location"]) == (
+            "",
+            "test.pdf",
+            "s. 1",
+        )
+        assert kept["content"] == "tajne"
+
+
+async def test_answer_finished_after_a_delete_does_not_keep_the_text(db_session: AsyncSession):
+    """A document deleted while an answer streams must not come back through its sources."""
+    from app.routers.documents import blank_deleted_sources
+
+    kept = await _insert_doc(db_session)
+    gone = str(uuid.uuid4())
+    sources = [
+        {"document_id": str(kept.id), "content": "stays"},
+        {"document_id": gone, "content": "secret"},
+    ]
+
+    assert [s["content"] for s in await blank_deleted_sources(db_session, sources)] == ["stays", ""]

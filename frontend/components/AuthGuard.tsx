@@ -20,7 +20,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
 
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { user, login } = useAuthContext();
+  const { user, sessionExpired, login } = useAuthContext();
 
   if (user) return <>{children}</>;
 
@@ -29,8 +29,8 @@ function AuthGate({ children }: { children: React.ReactNode }) {
       <Image
         src="/logo_azure.png"
         alt="Azure RAG Assistant"
-        width={320}
-        height={218}
+        width={288}
+        height={192}
         className="h-24 w-auto object-contain"
         priority
       />
@@ -42,6 +42,11 @@ function AuthGate({ children }: { children: React.ReactNode }) {
         <p className="mt-2 text-sm text-muted-foreground">
           Zaloguj się kontem Google, aby kontynuować.
         </p>
+        {sessionExpired && (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            Sesja wygasła. Zaloguj się ponownie.
+          </p>
+        )}
       </div>
 
       <GoogleLogin

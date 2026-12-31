@@ -3,6 +3,7 @@ Retrieved chunks are pushed into sources_sink for citation rendering.
 """
 
 import ast
+import math
 import operator
 
 from azure.search.documents.aio import SearchClient
@@ -12,13 +13,24 @@ from openai import AsyncAzureOpenAI
 from app.config import Settings
 from app.services.retrieval.retriever import hybrid_search
 
+# The model picks the expression, so its cost has to be bounded: 9**9**9 would hang the process.
+MAX_EXPRESSION_CHARS = 1000
+MAX_DIGITS = 100
+
+
+def _bounded_pow(base: float, exponent: float) -> float:
+    if abs(base) > 1 and exponent * math.log10(abs(base)) > MAX_DIGITS:
+        raise OverflowError
+    return operator.pow(base, exponent)
+
+
 # Anything else (calls, names, attribute access) is rejected.
 _ALLOWED_OPERATORS = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
     ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
+    ast.Pow: _bounded_pow,
     ast.Mod: operator.mod,
     ast.USub: operator.neg,
     ast.UAdd: operator.pos,
@@ -27,20 +39,28 @@ _ALLOWED_OPERATORS = {
 
 def _safe_eval(node: ast.AST) -> float:
     if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
-        return node.value
-    if isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED_OPERATORS:
-        return _ALLOWED_OPERATORS[type(node.op)](_safe_eval(node.left), _safe_eval(node.right))
-    if isinstance(node, ast.UnaryOp) and type(node.op) in _ALLOWED_OPERATORS:
-        return _ALLOWED_OPERATORS[type(node.op)](_safe_eval(node.operand))
-    raise ValueError("Niedozwolone wyrażenie.")
+        value = node.value
+    elif isinstance(node, ast.BinOp) and type(node.op) in _ALLOWED_OPERATORS:
+        value = _ALLOWED_OPERATORS[type(node.op)](_safe_eval(node.left), _safe_eval(node.right))
+    elif isinstance(node, ast.UnaryOp) and type(node.op) in _ALLOWED_OPERATORS:
+        value = _ALLOWED_OPERATORS[type(node.op)](_safe_eval(node.operand))
+    else:
+        raise ValueError("Niedozwolone wyrażenie.")
+    if abs(value) > 10**MAX_DIGITS:
+        raise OverflowError
+    return value
 
 
 def calculate(expression: str) -> str:
     """Oblicz wyrażenie arytmetyczne, np. "1234 * 0.23" lub "(50+70)/2".
     Dozwolone tylko liczby, operatory + - * / ** % i nawiasy."""
+    if len(expression) > MAX_EXPRESSION_CHARS:
+        return f"Wyrażenie jest za długie (limit {MAX_EXPRESSION_CHARS} znaków). Podziel je."
     try:
         tree = ast.parse(expression, mode="eval")
         return str(_safe_eval(tree.body))
+    except OverflowError:
+        return f"Liczby w wyrażeniu są za duże (limit {MAX_DIGITS} cyfr): {expression!r}"
     except Exception:
         return f"Nie udało się obliczyć wyrażenia: {expression!r}"
 

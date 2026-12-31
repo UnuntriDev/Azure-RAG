@@ -92,3 +92,7 @@ class TestDocumentsPagination:
         body = resp.json()
         assert len(body["items"]) == 2
         assert body["next_cursor"] is None
+
+    async def test_bad_cursor_is_a_client_error(self, client: AsyncClient):
+        resp = await client.get("/api/documents?cursor=not-a-cursor")
+        assert resp.status_code == 400

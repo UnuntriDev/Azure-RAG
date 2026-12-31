@@ -14,12 +14,19 @@ _client: aioredis.Redis | None = None
 
 SEARCH_TTL = 300  # seconds
 
+# shortcut: a logout without Redis is known only to this process and lost on restart,
+# set REDIS_URL when running more than one replica
+_revoked: set[str] = set()
+
 
 async def init_redis(url: str) -> None:
     global _client
     if not url:
         return
-    _client = aioredis.from_url(url, decode_responses=True)
+    # Every signed-in request asks Redis about its session, so a hung Redis must fail fast.
+    _client = aioredis.from_url(
+        url, decode_responses=True, socket_timeout=2, socket_connect_timeout=2
+    )
     await _client.ping()  # raises if Redis is unreachable
 
 
@@ -47,6 +54,25 @@ async def set_cached(key: str, value: Any, ttl: int) -> None:
         await _client.set(key, json.dumps(value), ex=ttl)
     except Exception:
         pass  # the cache is optional
+
+
+def _revoked_key(token: str) -> str:
+    # Only the signed part: the signature can be re-encoded into a different, still valid string.
+    signed_part = token.rsplit(".", 1)[0]
+    return f"revoked:{hashlib.sha256(signed_part.encode()).hexdigest()}"
+
+
+async def revoke_token(token: str, ttl: int) -> None:
+    """Refuse this session token from now on. `ttl` is the time left until it expires."""
+    key = _revoked_key(token)
+    _revoked.add(key)
+    await set_cached(key, True, ttl)
+
+
+async def is_revoked(token: str) -> bool:
+    """While Redis is unreachable only this replica's own logouts are known."""
+    key = _revoked_key(token)
+    return key in _revoked or await get_cached(key) is not None
 
 
 async def invalidate_search_cache() -> int:

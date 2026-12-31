@@ -5,11 +5,12 @@ Polish is token-expensive, so character-based splitting would blow the model's b
 
 from dataclasses import dataclass
 
-from app.services.ingestion.parsers import ParsedSegment
+from app.services.ingestion.parsers import DocumentError, ParsedSegment
 from app.services.tokenizer import decode, encode
 
 CHUNK_TOKENS = 600
 OVERLAP_TOKENS = 80
+MAX_CHUNKS = 5000  # per document; about 80 embedding requests
 
 
 @dataclass
@@ -40,6 +41,11 @@ def chunk_segments(
             window = tokens[start : start + chunk_tokens]
             content = decode(window).strip()
             if content:
+                if idx == MAX_CHUNKS:
+                    raise DocumentError(
+                        "Dokument jest zbyt długi, żeby go zaindeksować. "
+                        "Podziel go na mniejsze pliki."
+                    )
                 chunks.append(
                     Chunk(
                         content=content,

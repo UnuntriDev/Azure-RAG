@@ -2,6 +2,7 @@ import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 
 from azure.search.documents.aio import SearchClient
 from azure.storage.blob.aio import BlobServiceClient
@@ -16,21 +17,21 @@ from fastapi import (
     UploadFile,
 )
 from openai import AsyncAzureOpenAI
-from sqlalchemy import select
+from sqlalchemy import Text, cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import auth_deps, get_current_user
+from app.auth import auth_deps, get_current_user, owns
 from app.config import Settings, get_settings
-from app.db.models import Document
+from app.db.models import Conversation, Document, Message, QueryLog
 from app.db.session import get_db
 from app.dependencies import get_blob_service, get_openai_client, get_search_client
-from app.pagination import apply_cursor, encode_cursor
+from app.pagination import paginate
 from app.rate_limit import ANALYZE_LIMIT, UPLOAD_LIMIT, limiter
 from app.schemas.analysis import DocumentAnalysis
 from app.schemas.documents import DocumentRead, DocumentUploadResponse
 from app.schemas.pagination import CursorPage
 from app.services.cache import invalidate_search_cache
-from app.services.generation.analyzer import analyze_document
+from app.services.generation.analyzer import MAX_CHUNKS, analyze_document
 from app.services.ingestion.indexer import ingest_document
 from app.services.ingestion.parsers import validate_upload
 from app.services.storage.blob import blob_name_for, delete_file, upload_file
@@ -43,13 +44,6 @@ router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=aut
 # A job untouched for this long is treated as dead, so its document may be deleted. A job still
 # waiting in a busy queue matches too.
 STALE_INGESTION = timedelta(minutes=30)
-
-
-def _own(doc: Document, user_id: str | None) -> bool:
-    """True when caller owns the document (or auth is off / row predates auth)."""
-    if not user_id or not doc.user_id:
-        return True
-    return doc.user_id == user_id
 
 
 @router.post("/upload", response_model=DocumentUploadResponse, status_code=201)
@@ -104,18 +98,9 @@ async def list_documents(
     q = select(Document)
     if user_id:
         q = q.where(Document.user_id == user_id)
-    q = apply_cursor(
-        q, cursor=cursor, sort_column=Document.created_at, id_column=Document.id, limit=limit + 1
+    return await paginate(
+        db, q, cursor=cursor, sort_column=Document.created_at, id_column=Document.id, limit=limit
     )
-    result = await db.execute(q)
-    rows = list(result.scalars().all())
-
-    next_cursor = None
-    if len(rows) > limit:
-        rows = rows[:limit]
-        last = rows[-1]
-        next_cursor = encode_cursor(last.created_at, last.id)
-    return {"items": rows, "next_cursor": next_cursor}
 
 
 @router.get("/{document_id}", response_model=DocumentRead)
@@ -125,7 +110,7 @@ async def get_document(
     user_id: str | None = Depends(get_current_user),
 ) -> Document:
     doc = await db.get(Document, document_id)
-    if doc is None or not _own(doc, user_id):
+    if doc is None or not owns(doc, user_id):
         raise HTTPException(status_code=404, detail="Dokument nie istnieje.")
     return doc
 
@@ -143,21 +128,65 @@ async def analyze(
 ) -> DocumentAnalysis:
     """Structured-output analysis of one document (summary, key points, entities, questions)."""
     doc = await db.get(Document, document_id)
-    if doc is None or not _own(doc, user_id):
+    if doc is None or not owns(doc, user_id):
         raise HTTPException(status_code=404, detail="Dokument nie istnieje.")
     if doc.status != "indexed":
         raise HTTPException(status_code=409, detail="Dokument nie jest jeszcze zaindeksowany.")
 
-    chunks = await fetch_document_chunks(search, str(document_id))
+    filename, chunk_count = doc.filename, doc.chunk_count or 0
+    await db.commit()  # ends the read, so the slow Azure calls below hold no DB connection
+
+    chunks = await fetch_document_chunks(search, str(document_id), min(chunk_count, MAX_CHUNKS))
     if not chunks:
         raise HTTPException(status_code=404, detail="Brak treści dokumentu w indeksie.")
 
     return await analyze_document(
         openai_client,
         settings.azure_openai_chat_deployment,
-        doc.filename,
+        filename,
         [c["content"] for c in chunks],
     )
+
+
+async def blank_deleted_sources(db: AsyncSession, sources: list[dict]) -> list[dict]:
+    """Blank fragments of documents that were deleted while the answer was being written."""
+    ids = {uuid.UUID(s["document_id"]) for s in sources}
+    if not ids:
+        return sources
+    # The share lock makes a delete wait for this save, so it also erases what is saved here.
+    alive = {
+        str(i)
+        for i in await db.scalars(
+            select(Document.id)
+            .where(Document.id.in_(ids))
+            .with_for_update(read=True, key_share=True)
+        )
+    }
+    return [s if s["document_id"] in alive else {**s, "content": ""} for s in sources]
+
+
+async def _erase_saved_fragments(db: AsyncSession, doc: Document) -> None:
+    """Blank the document's text in saved sources; the file name and location stay as the label."""
+    document_id = str(doc.id)
+    queries = (
+        (QueryLog, select(QueryLog.id), QueryLog.user_id),
+        (Message, select(Message.id).join(Message.conversation), Conversation.user_id),
+    )
+    for model, ids, owner in queries:
+        # Rows without an owner were saved while sign-in was off, which searches everything.
+        found = await db.scalars(
+            ids.where(
+                or_(owner == doc.user_id, owner.is_(None)),
+                cast(model.sources, Text).contains(document_id),
+            )
+        )
+        for batch in batched(found.all(), 200):
+            for row in await db.scalars(select(model).where(model.id.in_(batch))):
+                row.sources = [
+                    {**s, "content": ""} if s["document_id"] == document_id else s
+                    for s in row.sources
+                ]
+            await db.flush()
 
 
 @router.delete("/{document_id}", status_code=204)
@@ -170,7 +199,7 @@ async def delete_document(
     user_id: str | None = Depends(get_current_user),
 ) -> None:
     doc = await db.get(Document, document_id)
-    if doc is None or not _own(doc, user_id):
+    if doc is None or not owns(doc, user_id):
         raise HTTPException(status_code=404, detail="Dokument nie istnieje.")
     # Deleting during ingest would orphan chunks in AI Search, but an abandoned job must not
     # leave a document that can never be removed.
@@ -183,11 +212,11 @@ async def delete_document(
             status_code=409,
             detail="Dokument jest jeszcze przetwarzany. Spróbuj ponownie za chwilę.",
         )
+    filename, chunk_count = doc.filename, doc.chunk_count
+    await db.commit()  # ends the read, so the Azure calls below hold no DB connection
     chunk_result, blob_result = await asyncio.gather(
-        delete_document_chunks(search, str(document_id), doc.chunk_count),
-        delete_file(
-            blob, settings.azure_storage_container, blob_name_for(document_id, doc.filename)
-        ),
+        delete_document_chunks(search, str(document_id), chunk_count),
+        delete_file(blob, settings.azure_storage_container, blob_name_for(document_id, filename)),
         return_exceptions=True,
     )
     errors = [r for r in (chunk_result, blob_result) if isinstance(r, Exception)]
@@ -196,6 +225,11 @@ async def delete_document(
         raise HTTPException(
             status_code=502, detail="Nie udało się w pełni usunąć dokumentu. Spróbuj ponownie."
         )
+    # Locked, so an answer being saved right now either finishes first or sees the row gone.
+    doc = await db.get(Document, document_id, with_for_update=True)
+    if doc is None:  # a parallel delete finished first
+        return
+    await _erase_saved_fragments(db, doc)
     await db.delete(doc)
     await db.commit()
     await invalidate_search_cache()

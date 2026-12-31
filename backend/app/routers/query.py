@@ -11,8 +11,9 @@ from app.config import Settings, get_settings
 from app.db.models import QueryLog
 from app.db.session import get_db
 from app.dependencies import get_openai_client, get_search_client
-from app.pagination import apply_cursor, encode_cursor
+from app.pagination import paginate
 from app.rate_limit import QUERY_LIMIT, limiter
+from app.routers.documents import blank_deleted_sources
 from app.schemas.pagination import CursorPage
 from app.schemas.query import QueryLogRead, QueryRequest, QueryResponse, Source
 from app.services.generation.generator import generate_answer
@@ -58,7 +59,7 @@ async def query(
             user_id=user_id,
             question=req.question,
             answer=answer,
-            sources=[s.model_dump(mode="json") for s in sources],
+            sources=await blank_deleted_sources(db, [s.model_dump(mode="json") for s in sources]),
             prompt_version=PROMPT_VERSION,
             latency_ms=latency_ms,
         )
@@ -78,15 +79,6 @@ async def query_logs(
     q = select(QueryLog)
     if user_id:
         q = q.where(QueryLog.user_id == user_id)
-    q = apply_cursor(
-        q, cursor=cursor, sort_column=QueryLog.created_at, id_column=QueryLog.id, limit=limit + 1
+    return await paginate(
+        db, q, cursor=cursor, sort_column=QueryLog.created_at, id_column=QueryLog.id, limit=limit
     )
-    result = await db.execute(q)
-    rows = list(result.scalars().all())
-
-    next_cursor = None
-    if len(rows) > limit:
-        rows = rows[:limit]
-        last = rows[-1]
-        next_cursor = encode_cursor(last.created_at, last.id)
-    return {"items": rows, "next_cursor": next_cursor}

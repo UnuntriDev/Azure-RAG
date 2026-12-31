@@ -11,7 +11,12 @@ from slowapi.middleware import SlowAPIMiddleware
 from app.auth import AUTH_ENABLED
 from app.config import Settings, get_settings
 from app.logging_config import configure_logging
-from app.middleware import CorrelationIdMiddleware, SecurityHeadersMiddleware
+from app.middleware import (
+    BodySizeLimitMiddleware,
+    CorrelationIdMiddleware,
+    OriginCheckMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.observability.telemetry import setup_telemetry
 from app.rate_limit import limiter
 from app.routers import auth_routes, chat, documents, health, prompts, query, traces
@@ -59,6 +64,8 @@ async def lifespan(app: FastAPI):
     app.state.search_client = search_client
     app.state.openai_client = openai_client
 
+    if not AUTH_ENABLED:
+        logger.warning("auth_disabled", reason="GOOGLE_CLIENT_ID is empty: the whole API is public")
     logger.info("startup", auth_enabled=AUTH_ENABLED, redis=redis_ok, app_insights=ai_ok)
     yield
     await openai_client.close()
@@ -70,14 +77,28 @@ async def lifespan(app: FastAPI):
 
 def _trace_requests(app: FastAPI) -> None:
     """Has to run before startup: by then the middleware stack is built and stays as it is."""
-    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    import opentelemetry.instrumentation.fastapi as otel_fastapi
 
+    route_details = otel_fastapi._get_route_details
+
+    def safe_route_details(scope):
+        # shortcut: 0.61b0 reads `.path` from FastAPI's included routers, which have none, when a
+        # request matches a path but not its method. Every CORS preflight is one, and got a 500.
+        # Remove once the instrumentation handles it.
+        try:
+            return route_details(scope)
+        except AttributeError:
+            return None
+
+    otel_fastapi._get_route_details = safe_route_details
     # Without exclude_spans every streamed piece of an answer would be a span of its own.
-    FastAPIInstrumentor.instrument_app(app, exclude_spans=["receive", "send"])
+    otel_fastapi.FastAPIInstrumentor.instrument_app(app, exclude_spans=["receive", "send"])
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    if AUTH_ENABLED and "*" in settings.cors_origins_list:
+        raise RuntimeError("CORS_ORIGINS=* is not allowed with GOOGLE_CLIENT_ID set: list origins")
     app = FastAPI(
         title="Azure RAG Knowledge Assistant",
         version="0.1.0",
@@ -86,6 +107,10 @@ def create_app() -> FastAPI:
 
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+    # The last one added runs first, so CORS headers and the access log cover refusals too.
+    app.add_middleware(BodySizeLimitMiddleware, max_upload_mb=settings.max_upload_mb)
+    if AUTH_ENABLED:
+        app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.cors_origins_list)
     app.add_middleware(SlowAPIMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
     app.add_middleware(SecurityHeadersMiddleware, redirect=settings.https_redirect)

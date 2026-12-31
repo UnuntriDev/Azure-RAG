@@ -10,6 +10,7 @@ const buttonVariants = cva(
       variant: {
         default:
           "bg-primary text-primary-foreground hover:bg-[color-mix(in_oklab,var(--primary),white_8%)] hover:shadow-[0_0_15px_rgba(37,99,235,0.5)] active:bg-[color-mix(in_oklab,var(--primary),black_12%)]",
+        destructive: "bg-destructive text-white hover:bg-destructive/90",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
       },

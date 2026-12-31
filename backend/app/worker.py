@@ -3,11 +3,9 @@
 Run: python -m app.worker
 
 A job moves from QUEUE_KEY to PROCESSING_KEY and leaves it only when the work is finished,
-so a job cut short by a crash is picked up again. Ingestion uses deterministic chunk ids,
-so running a job twice is safe.
-
-Run a single worker: on start it takes back every unfinished job, including one that another
-live worker is still processing.
+so a job cut short by a crash is picked up again. While a worker runs a job it keeps renewing a
+lease on it, and only a job without a lease is taken back, so workers can overlap during a deploy.
+A job can still be delivered twice, which is safe: an indexed document is skipped.
 
 Without Redis, routers/documents.py uses a FastAPI BackgroundTask instead.
 """
@@ -21,15 +19,20 @@ from redis.exceptions import RedisError
 
 from app.config import get_settings
 from app.logging_config import configure_logging
+from app.observability.telemetry import setup_telemetry
 from app.services import cache
 from app.services.ingestion.indexer import ingest_document, set_status
 
 QUEUE_KEY = "ingestion:queue"
 PROCESSING_KEY = "ingestion:processing"
 ATTEMPTS_KEY = "ingestion:attempts"
+LEASE_KEY = "ingestion:lease:"  # + document id
 
 MAX_ATTEMPTS = 3
 MAX_BACKOFF = 60.0  # seconds
+
+LEASE_SECONDS = 60  # how long the job of a dead worker waits
+_RENEW_SECONDS = 15
 
 _BLOCK_SECONDS = 5
 # Must exceed _BLOCK_SECONDS: redis-py defaults to 5 s, so waiting on an empty queue would
@@ -52,25 +55,40 @@ async def enqueue_ingestion(document_id: uuid.UUID) -> bool:
 
 async def _finish(client: aioredis.Redis, raw: str) -> None:
     async with client.pipeline(transaction=True) as pipe:
-        pipe.lrem(PROCESSING_KEY, 1, raw)
+        pipe.lrem(PROCESSING_KEY, 0, raw)
         pipe.hdel(ATTEMPTS_KEY, raw)
+        pipe.delete(LEASE_KEY + raw)
         await pipe.execute()
 
 
 async def _requeue(client: aioredis.Redis, raw: str) -> None:
     async with client.pipeline(transaction=True) as pipe:
-        pipe.lrem(PROCESSING_KEY, 1, raw)
+        pipe.lrem(PROCESSING_KEY, 0, raw)
         pipe.lpush(QUEUE_KEY, raw)
+        pipe.delete(LEASE_KEY + raw)
         await pipe.execute()
 
 
 async def _recover_unfinished(client: aioredis.Redis) -> None:
-    """Put interrupted jobs back at the front of the queue."""
-    count = 0
-    while await client.lmove(PROCESSING_KEY, QUEUE_KEY, src="LEFT", dest="RIGHT"):
-        count += 1
-    if count:
-        logger.warning("tasks_recovered", count=count)
+    """Put jobs whose worker died back at the front of the queue."""
+    for raw in await client.lrange(PROCESSING_KEY, 0, -1):
+        if not await client.exists(LEASE_KEY + raw):
+            # The lease key is left alone: another worker may have just taken the job.
+            async with client.pipeline(transaction=True) as pipe:
+                pipe.lrem(PROCESSING_KEY, 0, raw)
+                pipe.rpush(QUEUE_KEY, raw)
+                await pipe.execute()
+            logger.warning("task_recovered", document_id=raw)
+
+
+async def _ingest_with_lease(client: aioredis.Redis, document_id: uuid.UUID) -> None:
+    task = asyncio.create_task(ingest_document(document_id))
+    while not (await asyncio.wait({task}, timeout=_RENEW_SECONDS))[0]:
+        try:
+            await client.set(f"{LEASE_KEY}{document_id}", "1", ex=LEASE_SECONDS)
+        except RedisError as exc:
+            logger.warning("lease_not_renewed", document_id=str(document_id), error=str(exc))
+    await task
 
 
 async def _process_one(client: aioredis.Redis, raw: str) -> None:
@@ -82,6 +100,10 @@ async def _process_one(client: aioredis.Redis, raw: str) -> None:
         return
 
     log = logger.bind(document_id=raw)
+    if not await client.set(LEASE_KEY + raw, "1", nx=True, ex=LEASE_SECONDS):
+        # Stays in PROCESSING_KEY: the owner removes it, or it is recovered when the lease ends.
+        log.info("task_owned_by_another_worker")
+        return
     # Counted before the work starts, so a document that kills the process also runs out of tries.
     attempt = await client.hincrby(ATTEMPTS_KEY, raw, 1)
     try:
@@ -94,7 +116,7 @@ async def _process_one(client: aioredis.Redis, raw: str) -> None:
             )
         else:
             log.info("task_start", attempt=attempt)
-            await ingest_document(document_id)
+            await _ingest_with_lease(client, document_id)
             log.info("task_done")
     except Exception:
         # ingest_document records its own failures, so what reaches us is a database outage.
@@ -107,12 +129,9 @@ async def _process_one(client: aioredis.Redis, raw: str) -> None:
 
 async def _consume(client: aioredis.Redis) -> None:
     backoff = 1.0
-    recover = True
     while True:
         try:
-            if recover:
-                await _recover_unfinished(client)
-                recover = False
+            await _recover_unfinished(client)
             raw = await client.blmove(
                 QUEUE_KEY, PROCESSING_KEY, timeout=_BLOCK_SECONDS, src="RIGHT", dest="LEFT"
             )
@@ -123,12 +142,12 @@ async def _consume(client: aioredis.Redis) -> None:
             logger.warning("worker_redis_error", error=str(exc), retry_in=backoff)
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, MAX_BACKOFF)
-            recover = True
 
 
 async def run_worker() -> None:
     configure_logging()
     settings = get_settings()
+    setup_telemetry(settings.applicationinsights_connection_string)
 
     if not settings.redis_url:
         logger.error("worker_no_redis", detail="REDIS_URL is required for the worker process")

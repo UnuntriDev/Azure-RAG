@@ -1,8 +1,10 @@
-"""Tests for cache invalidation."""
+"""Tests for cache invalidation and logged-out sessions."""
 
 from unittest.mock import AsyncMock, patch
 
-from app.services.cache import invalidate_search_cache
+from fakeredis import FakeAsyncRedis
+
+from app.services.cache import invalidate_search_cache, is_revoked, revoke_token
 
 
 async def test_invalidate_no_redis():
@@ -57,3 +59,17 @@ async def test_invalidate_redis_error():
     with patch("app.services.cache._client", mock_client):
         result = await invalidate_search_cache()
         assert result == 0
+
+
+async def test_logout_reaches_other_replicas_and_expires_with_the_token():
+    redis = FakeAsyncRedis(decode_responses=True)
+    with patch("app.services.cache._client", redis):
+        with patch("app.services.cache._revoked", set()):
+            await revoke_token("header.payload.signature", ttl=60)
+        with patch("app.services.cache._revoked", set()):  # another replica
+            assert await is_revoked("header.payload.signature")
+            # The same token with its signature written differently.
+            assert await is_revoked("header.payload.signature=")
+            assert not await is_revoked("header.other.signature")
+        (key,) = await redis.keys("revoked:*")
+        assert 0 < await redis.ttl(key) <= 60

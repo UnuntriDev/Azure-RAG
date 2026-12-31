@@ -1,13 +1,15 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, FileText, Loader2, Sparkles, Trash2 } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { AlertCircle, FileText, Loader2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { DocumentAnalysisDialog } from "@/components/DocumentAnalysisDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DeleteButton } from "@/components/ui/delete-button";
+import { LoadMoreButton, usePagedList } from "@/components/ui/paged-list";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -38,15 +40,11 @@ export function DocumentList() {
   const queryClient = useQueryClient();
   const [analyzing, setAnalyzing] = useState<{ id: string; filename: string } | null>(null);
 
-  const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["documents"],
-    queryFn: api.listDocuments,
-    // Poll every 2s while any job is in flight; stop once everything settled.
-    refetchInterval: (query) =>
-      query.state.data?.some((d) => d.status === "pending" || d.status === "processing")
-        ? 2000
-        : false,
+  // Not plain ["documents"]: the chat caches a flat array under that key.
+  const list = usePagedList(["documents", "pages"], api.listDocumentsPage, {
+    pollWhile: (d) => d.status === "pending" || d.status === "processing",
   });
+  const { data, isLoading, isError, error } = list;
 
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteDocument(id),
@@ -67,7 +65,7 @@ export function DocumentList() {
     );
   }
 
-  if (isError) {
+  if (isError && !data) {
     return (
       <div className="flex items-center gap-2 rounded-md border border-destructive/50 p-4 text-sm text-destructive">
         <AlertCircle className="size-4" />
@@ -135,15 +133,11 @@ export function DocumentList() {
                       <Sparkles className="size-4" />
                     </Button>
                   )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Usuń ${doc.filename}`}
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate(doc.id)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  <DeleteButton
+                    label={`Usuń ${doc.filename}`}
+                    question={`Usunąć dokument „${doc.filename}”?`}
+                    onConfirm={() => remove.mutate(doc.id)}
+                  />
                 </div>
               </TableCell>
             </TableRow>
@@ -151,6 +145,7 @@ export function DocumentList() {
         })}
       </TableBody>
       </Table>
+      <LoadMoreButton {...list} />
     </>
   );
 }

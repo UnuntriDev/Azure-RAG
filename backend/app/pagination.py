@@ -9,7 +9,9 @@ import json
 import uuid
 from datetime import datetime
 
+from fastapi import HTTPException
 from sqlalchemy import Select, and_, bindparam, or_
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.types import DateTime
 
 
@@ -51,3 +53,22 @@ def apply_cursor(
         )
 
     return query.limit(limit)
+
+
+async def paginate(
+    db: AsyncSession, query: Select, *, cursor: str | None, sort_column, id_column, limit: int
+) -> dict:
+    """One page of `query`, newest first, as {"items", "next_cursor"}. A bad cursor is a 400."""
+    try:
+        page = apply_cursor(
+            query, cursor=cursor, sort_column=sort_column, id_column=id_column, limit=limit + 1
+        )
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Nieprawidłowy kursor.") from None
+    rows = list((await db.execute(page)).scalars().all())
+
+    next_cursor = None
+    if len(rows) > limit:
+        rows = rows[:limit]
+        next_cursor = encode_cursor(getattr(rows[-1], sort_column.key), rows[-1].id)
+    return {"items": rows, "next_cursor": next_cursor}

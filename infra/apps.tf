@@ -19,11 +19,12 @@ locals {
 
   # Environment variable => Key Vault secret name.
   secret_env = {
-    DATABASE_URL                    = "database-url"
-    REDIS_URL                       = "redis-url"
-    AZURE_OPENAI_API_KEY            = "azure-openai-api-key"
-    AZURE_SEARCH_API_KEY            = "azure-search-api-key"
-    AZURE_STORAGE_CONNECTION_STRING = "azure-storage-connection-string"
+    DATABASE_URL                          = "database-url"
+    REDIS_URL                             = "redis-url"
+    AZURE_OPENAI_API_KEY                  = "azure-openai-api-key"
+    AZURE_SEARCH_API_KEY                  = "azure-search-api-key"
+    AZURE_STORAGE_CONNECTION_STRING       = "azure-storage-connection-string"
+    APPLICATIONINSIGHTS_CONNECTION_STRING = "appinsights-connection-string"
   }
 }
 
@@ -162,7 +163,7 @@ resource "azurerm_container_app" "worker" {
   }
 
   template {
-    # Exactly one: a second worker takes over jobs the first is still processing (app/worker.py).
+    # One is enough for a short queue. More are safe: each job is leased (app/worker.py).
     min_replicas = 1
     max_replicas = 1
 

@@ -104,7 +104,8 @@ origin (`http://localhost:3000` for dev) under *Authorized JavaScript origins*. 
 sets `REDIS_URL` itself, and the Terraform in `infra/` creates Azure Managed Redis for the hosted
 app.
 
-**Application Insights** (HTTP request telemetry from the API; the worker is not covered):
+**Application Insights** (requests, logs and errors from the API and the worker; the Terraform in
+`infra/` creates it for the hosted app):
 ```bash
 az extension add -n application-insights
 APPI=rag-appi-$RANDOM

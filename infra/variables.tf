@@ -36,10 +36,10 @@ variable "postgres_admin_password" {
   type      = string
   sensitive = true
 
-  # It goes into DATABASE_URL unescaped, and Alembic rejects a raw `%` there.
+  # urlencode() turns a space into "+", which the database URL parser does not turn back.
   validation {
-    condition     = can(regex("^[A-Za-z0-9]{16,}$", var.postgres_admin_password))
-    error_message = "Use at least 16 letters and digits, with no other characters."
+    condition     = can(regex("^\\S{16,}$", var.postgres_admin_password))
+    error_message = "Use at least 16 characters and no spaces."
   }
 }
 

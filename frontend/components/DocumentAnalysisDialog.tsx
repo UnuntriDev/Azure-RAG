@@ -4,6 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, HelpCircle, Loader2, Sparkles, Tag, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { api, ApiError } from "@/lib/api";
 
 interface DocumentAnalysisDialogProps {
@@ -27,29 +34,31 @@ export function DocumentAnalysisDialog({
   });
 
   return (
-    <>
-      <div
-        onClick={onClose}
-        className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm"
-        aria-hidden
-      />
-      <div className="fixed left-1/2 top-1/2 z-50 flex max-h-[85vh] w-full max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-white/10 bg-card shadow-card">
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="top-1/2 left-1/2 flex max-h-[85vh] w-full max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-card shadow-card">
         <div className="flex items-start justify-between gap-3 border-b border-white/10 px-5 py-4">
           <div className="flex items-center gap-2">
             <Sparkles className="size-5 shrink-0 text-primary" />
             <div className="min-w-0">
-              <h2 className="text-sm font-semibold text-foreground">Analiza dokumentu</h2>
-              <p className="truncate text-xs text-muted-foreground">{filename}</p>
+              <DialogTitle className="text-sm font-semibold text-foreground">
+                Analiza dokumentu
+              </DialogTitle>
+              <DialogDescription className="truncate text-xs text-muted-foreground">
+                {filename}
+              </DialogDescription>
             </div>
           </div>
-          <button
-            type="button"
+          <DialogClose
             aria-label="Zamknij"
-            onClick={onClose}
             className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"
           >
             <X className="size-4" />
-          </button>
+          </DialogClose>
         </div>
 
         <div className="overflow-y-auto px-5 py-4">
@@ -107,7 +116,7 @@ export function DocumentAnalysisDialog({
             </div>
           ) : null}
         </div>
-      </div>
-    </>
+      </DialogContent>
+    </Dialog>
   );
 }

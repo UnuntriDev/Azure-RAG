@@ -85,7 +85,7 @@ async def hybrid_search(
                 "page": r["page"],
                 "location": r.get("location") or f"s. {r['page']}",
                 "chunk_index": r["chunk_index"],
-                "content": r["content"],
+                "content": r["content"].replace("\x00", ""),  # Postgres rejects NUL
                 "score": score,
             }
         )

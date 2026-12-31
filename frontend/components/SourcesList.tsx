@@ -82,7 +82,7 @@ export function SourcesList({ sources, highlightedIndex }: Props) {
                 </CollapsibleTrigger>
               </div>
               <CollapsibleContent className="whitespace-pre-wrap border-t px-3 py-2 text-sm text-muted-foreground">
-                {s.content}
+                {s.content || "Dokument został usunięty."}
               </CollapsibleContent>
             </Collapsible>
           );

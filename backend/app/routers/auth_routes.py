@@ -1,9 +1,9 @@
 """Login, logout and /me. Login puts the Google ID token in an HttpOnly session cookie."""
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
 
-from app.auth import AUTH_ENABLED, SESSION_COOKIE, verify_id_token
+from app.auth import AUTH_ENABLED, SESSION_COOKIE, end_session, verify_id_token
 from app.config import get_settings
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -67,7 +67,7 @@ async def login(body: LoginRequest, response: Response) -> UserInfo:
     return _user_info(payload)
 
 
-@router.post("/logout", status_code=204)
+@router.post("/logout", status_code=204, dependencies=[Depends(end_session)])
 async def logout(response: Response) -> None:
     _clear_session_cookie(response)
 

@@ -1,4 +1,5 @@
-# Hosting layer: identity, registry, Postgres, Redis, Key Vault, Container Apps, Static Web App.
+# Hosting layer: identity, registry, Postgres, Redis, Key Vault, Application Insights, Container
+# Apps, Static Web App.
 # Azure OpenAI, AI Search and Blob must already exist and are passed in as variables.
 
 data "azurerm_client_config" "current" {}
@@ -15,11 +16,12 @@ locals {
 
   # Key Vault secret name => value. The apps read these through their managed identity.
   secrets = {
-    "database-url"                    = "postgresql+asyncpg://${var.postgres_admin_login}:${var.postgres_admin_password}@${azurerm_postgresql_flexible_server.this.fqdn}:5432/${var.database_name}"
+    "database-url"                    = "postgresql+asyncpg://${var.postgres_admin_login}:${urlencode(var.postgres_admin_password)}@${azurerm_postgresql_flexible_server.this.fqdn}:5432/${var.database_name}"
     "redis-url"                       = "rediss://:${azurerm_managed_redis.this.default_database[0].primary_access_key}@${azurerm_managed_redis.this.hostname}:${azurerm_managed_redis.this.default_database[0].port}"
     "azure-openai-api-key"            = var.azure_openai_api_key
     "azure-search-api-key"            = var.azure_search_api_key
     "azure-storage-connection-string" = var.azure_storage_connection_string
+    "appinsights-connection-string"   = azurerm_application_insights.this.connection_string
   }
 }
 
@@ -35,6 +37,15 @@ resource "azurerm_log_analytics_workspace" "this" {
   resource_group_name = local.rg
   location            = local.location
   retention_in_days   = 30
+}
+
+# Requests, logs and errors from the backend and the worker.
+resource "azurerm_application_insights" "this" {
+  name                = "${var.name_prefix}-ai-${local.suffix}"
+  resource_group_name = local.rg
+  location            = local.location
+  application_type    = "web"
+  workspace_id        = azurerm_log_analytics_workspace.this.id
 }
 
 # ── Container registry ──

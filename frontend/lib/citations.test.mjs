@@ -1,0 +1,49 @@
+// .mjs, because Node needs the ".ts" extension in the import and tsc rejects it.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { citedIndex, findSourceIndex, linkCitations } from "./citations.ts";
+
+const sources = [
+  { filename: "raport.pdf", location: "s. 12" },
+  { filename: "raport.pdf", location: "s. 1" },
+  { filename: "dane.xlsx", location: "arkusz Sprzedaż, w. 2–51" },
+  { filename: "umowa.pdf", location: "s. 1" },
+  { filename: "aneks[1].pdf", location: "s. 3" },
+];
+
+test("matches a label exactly", () => {
+  assert.equal(findSourceIndex("raport.pdf, s. 12", sources), 0);
+  assert.equal(findSourceIndex("dane.xlsx, arkusz Sprzedaż, w. 2–51", sources), 2);
+});
+
+test("s. 1 does not match s. 12", () => {
+  assert.equal(findSourceIndex("raport.pdf, s. 1", sources), 1);
+  assert.equal(findSourceIndex("raport.pdf, s. 1", [sources[0]]), -1);
+});
+
+test("the same label in two files points to the cited file", () => {
+  assert.equal(findSourceIndex("umowa.pdf, s. 1", sources), 3);
+});
+
+test("ignores dash and spacing variants", () => {
+  for (const range of ["w. 2-51", "w. 2 — 51", "w.2−51", "w.\u00a02–51"]) {
+    assert.equal(findSourceIndex(`dane.xlsx,  arkusz Sprzedaż, ${range}`, sources), 2, range);
+  }
+});
+
+test("links known citations and leaves invented ones as text", () => {
+  assert.equal(
+    linkCitations("A [raport.pdf, s. 1]. B [raport.pdf, s. 99]. C [raport.pdf].", sources),
+    "A [2](#cite:1). B [raport.pdf, s. 99]. C [raport.pdf].",
+  );
+  assert.equal(linkCitations("[1, 9] [0]", sources), "[1](#cite:0) [9] [0]");
+  assert.equal(linkCitations("[aneks[1].pdf, s. 3]", sources), "[5](#cite:4)");
+});
+
+test("accepts only links that linkCitations could have made", () => {
+  assert.equal(citedIndex("#cite:1", "2", 5), 1);
+  assert.equal(citedIndex("#cite:1", "raport.pdf, s. 99", 5), null);
+  assert.equal(citedIndex("#cite:7", "8", 5), null);
+  assert.equal(citedIndex("https://example.com", "1", 5), null);
+});

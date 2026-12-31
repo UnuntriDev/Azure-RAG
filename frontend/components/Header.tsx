@@ -128,8 +128,8 @@ export function Header() {
           <Image
             src="/logo_azure.png"
             alt="Azure RAG Assistant"
-            width={320}
-            height={218}
+            width={288}
+            height={192}
             className="h-20 w-auto object-contain"
             priority
           />

@@ -20,7 +20,7 @@ mock_provider "azurerm" {
 variables {
   resource_group_name             = "rg-test"
   backend_image                   = "example.azurecr.io/azure-rag-backend:test"
-  postgres_admin_password         = "Abcdefgh12345678"
+  postgres_admin_password         = "p@ss/word:%-16chars"
   azure_openai_endpoint           = "https://example.openai.azure.com/"
   azure_openai_api_key            = "k"
   azure_search_endpoint           = "https://example.search.windows.net"
@@ -32,9 +32,20 @@ variables {
 run "plans_with_valid_input" {
   command = plan
 
+  # Makes the server name known at plan time, so the URL below can be checked.
+  override_resource {
+    target          = azurerm_postgresql_flexible_server.this
+    override_during = plan
+    values = {
+      id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-test/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg"
+      fqdn = "pg.example.com"
+    }
+  }
+
+  # A password with URL-reserved characters must not change where the URL points.
   assert {
-    condition     = azurerm_container_app.worker.template[0].max_replicas == 1
-    error_message = "The worker must stay at one replica: a second one takes over running jobs."
+    condition     = strcontains(local.secrets["database-url"], ":p%40ss%2Fword%3A%25-16chars@")
+    error_message = "The Postgres password must be percent-encoded in DATABASE_URL."
   }
 }
 
@@ -52,7 +63,7 @@ run "refuses_a_password_that_breaks_the_database_url" {
   command = plan
 
   variables {
-    postgres_admin_password = "with%percent-and-symbols"
+    postgres_admin_password = "sixteen chars with spaces"
   }
 
   expect_failures = [var.postgres_admin_password]

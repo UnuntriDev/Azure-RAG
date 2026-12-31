@@ -1,4 +1,5 @@
-"""structlog JSON logging. Configured once at app startup."""
+"""structlog JSON logging through stdlib logging, so that every handler on the root logger gets the
+events: stdout here, Application Insights in observability/telemetry.py."""
 
 import logging
 import sys
@@ -27,6 +28,6 @@ def configure_logging() -> None:
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(level),
-        logger_factory=structlog.PrintLoggerFactory(),
+        logger_factory=structlog.stdlib.LoggerFactory(),
         cache_logger_on_first_use=True,
     )

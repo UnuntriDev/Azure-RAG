@@ -24,8 +24,10 @@ import { toast } from "sonner";
 import { ConversationHistory } from "@/components/ConversationHistory";
 import { MessageContent } from "@/components/MessageContent";
 import { SourcesList } from "@/components/SourcesList";
+import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { useChatStream } from "@/lib/useChatStream";
+import type { ChatRequest } from "@/types/api";
 
 const MAX_MB = 50;
 const MAX_QUESTION_CHARS = 2000; // same limit as ChatRequest in the backend
@@ -56,6 +58,7 @@ export function ChatView() {
   const searchParams = useSearchParams();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const questionRef = useRef<HTMLTextAreaElement>(null);
   const [question, setQuestion] = useState("");
   const [progress, setProgress] = useState(0);
   const [uploading, setUploading] = useState(false);
@@ -67,7 +70,6 @@ export function ChatView() {
       // A new conversation has just got its id, so the history list is out of date.
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
     },
-    onError: (message) => toast.error(message),
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loadingConv, setLoadingConv] = useState(false);
@@ -118,6 +120,11 @@ export function ChatView() {
     scrollToBottom();
   }, [messages, scrollToBottom]);
 
+  // Sending unmounts or disables the control that had focus (first message, send, retry).
+  useEffect(() => {
+    if (isStreaming) questionRef.current?.focus();
+  }, [isStreaming]);
+
   // Load conversation from URL param (?conv=<id>), set by the "Otwórz" links on /historia.
   useEffect(() => {
     const convParam = searchParams.get("conv");
@@ -167,6 +174,11 @@ export function ChatView() {
     });
   }
 
+  function retry(request: ChatRequest) {
+    // The failed attempt may already have created the conversation.
+    send({ ...request, conversation_id: conversationId });
+  }
+
   function newChat() {
     setConversationId(null);
     replaceMessages([]);
@@ -206,6 +218,12 @@ export function ChatView() {
   }
 
   const hasMessages = messages.length > 0;
+  const lastMessage = messages.at(-1);
+
+  // Announced instead of the answer, which would be read again on every token.
+  let answerStatus = "";
+  if (lastMessage?.streaming) answerStatus = lastMessage.toolActivity ?? "Generuję odpowiedź…";
+  else if (lastMessage?.streaming === false && !lastMessage.failure) answerStatus = "Odpowiedź gotowa.";
 
   const inputPanel = (
     <div className="w-full max-w-2xl space-y-4">
@@ -229,11 +247,11 @@ export function ChatView() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-muted-foreground"
               >
                 {d.status === "indexed" ? (
-                  <Check className="size-3.5 text-emerald-400" />
+                  <Check role="img" aria-label="Gotowy" className="size-3.5 text-emerald-400" />
                 ) : d.status === "failed" ? (
-                  <TriangleAlert className="size-3.5 text-destructive" />
+                  <TriangleAlert role="img" aria-label="Błąd" className="size-3.5 text-destructive" />
                 ) : (
-                  <Loader2 className="size-3.5 animate-spin" />
+                  <Loader2 role="img" aria-label="Indeksowanie" className="size-3.5 animate-spin" />
                 )}
                 <span className="max-w-[14rem] truncate text-foreground/90">{d.filename}</span>
                 <button
@@ -256,10 +274,12 @@ export function ChatView() {
         )}
 
         <textarea
+          ref={questionRef}
+          aria-label="Pytanie o dokumenty"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
             }
@@ -315,6 +335,7 @@ export function ChatView() {
                   <button
                     key={p.id}
                     type="button"
+                    aria-pressed={promptVersion === p.id}
                     onClick={() => setPromptVersion(p.id)}
                     className={
                       "relative rounded-md px-3 py-1 text-sm transition-all duration-200 " +
@@ -375,6 +396,10 @@ export function ChatView() {
 
   return (
     <div className="flex min-h-[70vh] flex-col items-center py-8">
+      <div role="status" className="sr-only">
+        {answerStatus}
+      </div>
+
       <ConversationHistory
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
@@ -423,7 +448,7 @@ export function ChatView() {
                             {msg.toolActivity}
                           </span>
                         )}
-                        {(msg.content || !msg.toolActivity) && (
+                        {(msg.content || (msg.streaming && !msg.toolActivity)) && (
                           <MessageContent
                             content={msg.content}
                             sources={msg.sources}
@@ -432,6 +457,25 @@ export function ChatView() {
                               setHighlightedCites((prev) => ({ ...prev, [msg.id]: idx }))
                             }
                           />
+                        )}
+                        {msg.failure && (
+                          <div
+                            role="alert"
+                            className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm"
+                          >
+                            <p className="flex items-start gap-2">
+                              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+                              <span>
+                                {msg.content ? "Odpowiedź jest niepełna." : "Nie udało się uzyskać odpowiedzi."}{" "}
+                                {msg.failure.reason}
+                              </span>
+                            </p>
+                            {msg === lastMessage && (
+                              <Button onClick={() => retry(msg.failure!.request)}>
+                                Wyślij pytanie ponownie
+                              </Button>
+                            )}
+                          </div>
                         )}
                         {msg.latencyMs != null && (
                           <span className="text-xs text-muted-foreground">{msg.latencyMs} ms</span>

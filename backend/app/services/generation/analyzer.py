@@ -10,8 +10,8 @@ ANALYSIS_SYSTEM_PROMPT = (
     "fragmentów. Nie dodawaj informacji spoza nich."
 )
 
-# Capping prevents blowing the prompt window, so a long document is analysed only in part.
-_MAX_CHUNKS = 30
+# Keeps the prompt within the model's window: a long document is analysed by its beginning.
+MAX_CHUNKS = 30
 
 
 async def analyze_document(
@@ -20,7 +20,7 @@ async def analyze_document(
     filename: str,
     content_blocks: list[str],
 ) -> DocumentAnalysis:
-    context = "\n\n".join(content_blocks[:_MAX_CHUNKS])
+    context = "\n\n".join(content_blocks)
     completion = await client.beta.chat.completions.parse(
         model=deployment,
         messages=[

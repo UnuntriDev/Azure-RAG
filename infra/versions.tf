@@ -25,6 +25,7 @@ provider "azurerm" {
     "Microsoft.Cache",
     "Microsoft.ContainerRegistry",
     "Microsoft.DBforPostgreSQL",
+    "Microsoft.Insights",
     "Microsoft.KeyVault",
     "Microsoft.ManagedIdentity",
     "Microsoft.OperationalInsights",

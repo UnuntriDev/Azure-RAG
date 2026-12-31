@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
@@ -48,3 +49,14 @@ def test_requests_are_traced_only_with_app_insights(connection_string, expected)
         assert client.get("/api/health").status_code == 200
 
     assert [span.name for span in exporter.get_finished_spans()] == expected
+
+
+def test_request_matching_a_path_but_not_its_method_survives_tracing():
+    """Every CORS preflight is such a request, and the tracing library answered it with a 500."""
+    app = FastAPI()
+    router = APIRouter()
+    router.add_api_route("/thing", lambda: {}, methods=["GET"])
+    app.include_router(router, prefix="/api")
+    main._trace_requests(app)
+
+    assert TestClient(app).options("/api/thing").status_code == 405

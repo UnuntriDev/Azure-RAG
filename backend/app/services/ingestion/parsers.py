@@ -6,12 +6,21 @@ CSV   → "wiersze 2–51"
 """
 
 import csv as csv_module
+import time
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from io import BytesIO, StringIO
+from itertools import batched
+from zipfile import ZipFile
 
 from docx import Document as DocxDocument
+from docx.oxml.ns import qn
 from openpyxl import load_workbook
 from pypdf import PdfReader
+
+
+class DocumentError(ValueError):
+    """The document cannot be processed; the message is Polish and shown to the user as is."""
 
 
 @dataclass
@@ -27,6 +36,19 @@ LEGACY_EXTENSIONS = (".doc", ".xls")  # known-but-unsupported (old binary Office
 _PDF_MAGIC = b"%PDF-"
 _ZIP_MAGIC = b"PK\x03\x04"  # OOXML (.docx/.xlsx) are ZIP archives
 _ROWS_PER_SEGMENT = 50  # small enough for a row range to be a useful citation
+
+# Sized for the 1 GiB container that runs ingestion.
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024
+# python-docx builds the whole XML tree in memory, up to 15 times the size of the file.
+MAX_DOCX_XML_BYTES = 20 * 1024 * 1024
+MAX_PDF_PAGES = 2000
+# Pages with no text can still take seconds each to scan. Checked between pages; pypdf caps one
+# page's stream at 75 MB, so a single page cannot run away either.
+MAX_PDF_SECONDS = 300
+MAX_GRID_SPAN = 63  # Word's column limit; python-docx allocates one entry per spanned column
+MAX_DOCX_CELLS = 200_000
+MAX_CELLS = 20_000_000  # empty ones too: one stray cell in the last row pads a whole sheet
+MAX_TEXT_CHARS = 10_000_000
 
 
 def _ext(filename: str) -> str:
@@ -52,13 +74,38 @@ def validate_upload(filename: str, data: bytes) -> str | None:
     return None  # CSV has no signature to check
 
 
+def _check_text_size(chars: int) -> None:
+    if chars > MAX_TEXT_CHARS:
+        raise DocumentError("Dokument zawiera zbyt dużo tekstu. Podziel go na mniejsze pliki.")
+
+
+def _check_unpacked_size(ext: str, data: bytes) -> None:
+    """The declared sizes can be trusted: zipfile never reads past them."""
+    with ZipFile(BytesIO(data)) as archive:
+        members = archive.infolist()
+    xml = sum(m.file_size for m in members if m.filename.lower().endswith(".xml"))
+    if sum(m.file_size for m in members) > MAX_UNPACKED_BYTES or (
+        ext == ".docx" and xml > MAX_DOCX_XML_BYTES
+    ):
+        raise DocumentError("Plik po rozpakowaniu jest zbyt duży. Podziel go na mniejsze.")
+
+
 def parse_pdf(data: bytes) -> list[ParsedSegment]:
     """Per-page text via pypdf."""
     reader = PdfReader(BytesIO(data))
-    return [
-        ParsedSegment(text=(p.extract_text() or "").strip(), page=i, location=f"s. {i}")
-        for i, p in enumerate(reader.pages, start=1)
-    ]
+    if len(reader.pages) > MAX_PDF_PAGES:
+        raise DocumentError(f"PDF ma więcej niż {MAX_PDF_PAGES} stron. Podziel go na mniejsze.")
+    segments: list[ParsedSegment] = []
+    chars = 0
+    deadline = time.monotonic() + MAX_PDF_SECONDS
+    for i, page in enumerate(reader.pages, start=1):
+        if time.monotonic() > deadline:
+            raise DocumentError("Przetwarzanie PDF trwa zbyt długo. Podziel go na mniejsze.")
+        text = (page.extract_text() or "").strip()
+        chars += len(text)
+        _check_text_size(chars)
+        segments.append(ParsedSegment(text=text, page=i, location=f"s. {i}"))
+    return segments
 
 
 def parse_docx(data: bytes) -> list[ParsedSegment]:
@@ -91,12 +138,27 @@ def parse_docx(data: bytes) -> list[ParsedSegment]:
             buffer.append(txt)
     flush()
 
+    too_wide = DocumentError("Tabela w dokumencie jest zbyt duża. Podziel ją na mniejsze.")
+    if any(
+        int(span.get(qn("w:val"), "1")) > MAX_GRID_SPAN
+        for span in doc.element.iter(qn("w:gridSpan"))
+    ):
+        raise too_wide
+
+    chars = cell_count = 0
     for ti, table in enumerate(doc.tables, start=1):
-        rows = [
-            " | ".join(c.text.strip() for c in row.cells)
-            for row in table.rows
-            if any(c.text.strip() for c in row.cells)
-        ]
+        rows: list[str] = []
+        for row in table.rows:
+            cells: list[str] = []
+            for cell in row.cells:
+                cell_count += 1
+                if cell_count > MAX_DOCX_CELLS:
+                    raise too_wide
+                cells.append(cell.text.strip())
+                chars += len(cells[-1])  # a merged cell repeats its text
+                _check_text_size(chars)
+            if any(cells):
+                rows.append(" | ".join(cells))
         if rows:
             section_no += 1
             segments.append(
@@ -115,69 +177,83 @@ def _render_rows(header: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines).strip()
 
 
+def _segments_from_rows(sheets: Iterable[tuple[str, Iterable[Sequence]]]) -> list[ParsedSegment]:
+    """One segment per row-window; each sheet is (label, rows) and its first row is the header."""
+    segments: list[ParsedSegment] = []
+    cells = chars = 0
+    for label, rows in sheets:
+        rows = iter(rows)
+        header = _as_text(next(rows, ()))
+        first = 2  # 1-based, after the header
+        for window in batched(rows, _ROWS_PER_SEGMENT):
+            lines: list[list[str]] = []
+            for row in window:
+                cells += len(row) or 1
+                if cells > MAX_CELLS:
+                    raise DocumentError(
+                        "Arkusz ma zbyt wiele komórek. Usuń puste wiersze i kolumny "
+                        "albo podziel plik na mniejsze."
+                    )
+                values = _as_text(row)
+                # Counted before rendering: a repeated long header or shared string takes no
+                # memory until the rows are joined into text.
+                chars += sum(
+                    len(h) + len(v) for h, v in zip(header, values, strict=False) if v.strip()
+                )
+                _check_text_size(chars)
+                lines.append(values)
+            text = _render_rows(header, lines)
+            if text:
+                loc = f"{label} {first}–{first + len(window) - 1}"
+                segments.append(ParsedSegment(text=text, page=len(segments) + 1, location=loc))
+            first += len(window)
+    return segments
+
+
+def _as_text(row: Sequence) -> list[str]:
+    return ["" if c is None else str(c) for c in row]
+
+
 def parse_xlsx(data: bytes) -> list[ParsedSegment]:
     """Excel → one segment per sheet per row-window; location = "arkusz <name>, w. a–b"."""
     wb = load_workbook(BytesIO(data), read_only=True, data_only=True)
-    segments: list[ParsedSegment] = []
-    ordinal = 0
     try:
-        for ws in wb.worksheets:
-            rows = [
-                [("" if c is None else str(c)) for c in r] for r in ws.iter_rows(values_only=True)
-            ]
-            if not rows:
-                continue
-            header, body = rows[0], rows[1:]
-            for start in range(0, len(body), _ROWS_PER_SEGMENT):
-                window = body[start : start + _ROWS_PER_SEGMENT]
-                text = _render_rows(header, window)
-                if not text:
-                    continue
-                ordinal += 1
-                first, last = start + 2, start + 1 + len(window)  # +1 header, 1-based rows
-                loc = f"arkusz {ws.title}, w. {first}–{last}"
-                segments.append(ParsedSegment(text=text, page=ordinal, location=loc))
+        return _segments_from_rows(
+            (f"arkusz {ws.title}, w.", ws.iter_rows(values_only=True)) for ws in wb.worksheets
+        )
     finally:
         wb.close()
-    return segments
+
+
+def _decode_csv(data: bytes) -> str:
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp1250", errors="replace")  # what Excel writes on Polish Windows
 
 
 def parse_csv(data: bytes) -> list[ParsedSegment]:
     """CSV → one segment per row-window; delimiter sniffed (comma/semicolon/tab)."""
-    text_data = data.decode("utf-8-sig", errors="replace")
+    text_data = _decode_csv(data)
     try:
         dialect: type[csv_module.Dialect] | csv_module.Dialect = csv_module.Sniffer().sniff(
             text_data[:2048], delimiters=",;\t"
         )
     except csv_module.Error:
         dialect = csv_module.excel
-    rows = [[str(c) for c in row] for row in csv_module.reader(StringIO(text_data), dialect)]
-    if not rows:
-        return []
-
-    header, body = rows[0], rows[1:]
-    segments: list[ParsedSegment] = []
-    ordinal = 0
-    for start in range(0, len(body), _ROWS_PER_SEGMENT):
-        window = body[start : start + _ROWS_PER_SEGMENT]
-        text = _render_rows(header, window)
-        if not text:
-            continue
-        ordinal += 1
-        first, last = start + 2, start + 1 + len(window)
-        segments.append(ParsedSegment(text=text, page=ordinal, location=f"wiersze {first}–{last}"))
-    return segments
+    return _segments_from_rows([("wiersze", csv_module.reader(StringIO(text_data), dialect))])
 
 
 def parse_document(filename: str, data: bytes) -> list[ParsedSegment]:
     """Dispatch by extension. validate_upload must be called first."""
     ext = _ext(filename)
-    if ext == ".pdf":
-        return parse_pdf(data)
-    if ext == ".docx":
-        return parse_docx(data)
-    if ext == ".xlsx":
-        return parse_xlsx(data)
-    if ext == ".csv":
-        return parse_csv(data)
-    raise ValueError(f"Unsupported file type: {ext or filename!r}")
+    if ext in (".docx", ".xlsx"):
+        _check_unpacked_size(ext, data)
+    parsers = {".pdf": parse_pdf, ".docx": parse_docx, ".xlsx": parse_xlsx, ".csv": parse_csv}
+    if ext not in parsers:
+        raise ValueError(f"Unsupported file type: {ext or filename!r}")
+    segments = parsers[ext](data)
+    for segment in segments:
+        # Postgres cannot store NUL in text or JSON, and a saved answer quotes this text.
+        segment.text = segment.text.replace("\x00", "")
+    return segments

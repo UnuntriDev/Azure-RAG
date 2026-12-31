@@ -13,14 +13,14 @@ repos:
         args: ["--maxkb=2048"]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.6
+    rev: v0.15.17 # keep in step with backend/uv.lock
     hooks:
       - id: ruff
         args: ["--fix"]
         files: ^backend/.*\.py$
 
   - repo: https://github.com/psf/black-pre-commit-mirror
-    rev: 24.10.0
+    rev: 26.5.1 # keep in step with backend/uv.lock
     hooks:
       - id: black
         files: ^backend/.*\.py$

@@ -91,6 +91,28 @@ class TestLogoutEndpoint:
         set_cookie = resp.headers.get("set-cookie", "")
         assert SESSION_COOKIE in set_cookie
 
+    @pytest.mark.parametrize("sent_as", ["cookie", "bearer"])
+    async def test_copied_token_stops_working_after_logout(self, auth_client: AsyncClient, sent_as):
+        bearer = {"Authorization": "Bearer valid-google-token"}
+        with (
+            patch("app.auth.id_token.verify_oauth2_token", side_effect=_mock_verify),
+            patch("app.services.cache._revoked", set()),
+        ):
+            assert (await auth_client.get("/api/documents", headers=bearer)).status_code == 200
+
+            if sent_as == "cookie":
+                auth_client.cookies.set(SESSION_COOKIE, "valid-google-token")
+                await auth_client.post("/api/auth/logout")
+                auth_client.cookies.clear()
+            else:
+                await auth_client.post("/api/auth/logout", headers=bearer)
+
+            assert (await auth_client.get("/api/documents", headers=bearer)).status_code == 401
+            login = await auth_client.post(
+                "/api/auth/login", json={"id_token": "valid-google-token"}
+            )
+            assert login.status_code == 401
+
 
 class TestMeEndpoint:
     async def test_me_returns_user_with_valid_cookie(self, auth_client: AsyncClient):
