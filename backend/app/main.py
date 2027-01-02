@@ -98,7 +98,7 @@ def create_app() -> FastAPI:
     if AUTH_ENABLED and "*" in settings.cors_origins_list:
         raise RuntimeError("CORS_ORIGINS=* is not allowed with GOOGLE_CLIENT_ID set: list origins")
     app = FastAPI(
-        title="Azure RAG Knowledge Assistant",
+        title="RAG Assistant",
         version="0.1.0",
         lifespan=lifespan,
         # _trace_requests does this, and only with App Insights set. FastAPI's own records would

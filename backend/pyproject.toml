@@ -1,7 +1,7 @@
 [project]
 name = "azure-rag-backend"
 version = "0.1.0"
-description = "Azure RAG Knowledge Assistant backend"
+description = "RAG Assistant backend"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.169",

@@ -2,7 +2,6 @@
 
 import { GoogleLogin } from "@react-oauth/google";
 import { Loader2 } from "lucide-react";
-import Image from "next/image";
 import { toast } from "sonner";
 
 import { useAuthContext } from "@/app/providers";
@@ -46,18 +45,9 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-8 px-4">
-      <Image
-        src="/logo_azure.png"
-        alt="Azure RAG Assistant"
-        width={288}
-        height={192}
-        className="h-24 w-auto object-contain"
-        priority
-      />
-
       <div className="text-center">
         <h1 className="text-2xl font-semibold text-foreground">
-          Azure RAG Assistant
+          RAG Assistant
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Zaloguj się kontem Google, aby kontynuować.
