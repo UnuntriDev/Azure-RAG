@@ -248,8 +248,9 @@ hidden from every signed-in user.
 ## Adding your first document
 
 Supported formats: **PDF, Word (.docx), Excel (.xlsx), CSV**. Legacy binary `.doc`/`.xls` are
-rejected with a clear message (save as `.docx`/`.xlsx`). A file above `MAX_UPLOAD_MB` (50 MB) is
-refused at once, with a message in the chat, and no document is created. A file that is accepted
+rejected with a clear message (save as `.docx`/`.xlsx`). A file above `MAX_UPLOAD_MB` (50 MB) or
+with a name longer than 255 characters is refused at once, with a message in the chat, and no
+document is created. A file that is accepted
 can still fail while it is indexed, with the reason shown on the Dokumenty page: above 100 MB
 unpacked, 20 MB of XML in a Word file, 2000 PDF pages, 20 million spreadsheet cells, 200,000 cells
 or a 63-column span in a Word table, 10 million characters of text or 5000 fragments, or when a PDF
@@ -317,7 +318,7 @@ Result of one run on 31 December 2026, classic mode, `gpt-4o-mini`, no semantic 
 |---|---|---|
 | Fragments with the whole answer were found | 32 of 32 | fixed phrases |
 | Answer has every expected value | 32 of 32 | fixed patterns |
-| Admits that the documents do not say | 8 of 8 | fixed phrase |
+| Admits that the documents do not say | 8 of 8 | exact sentence |
 | Faithfulness | 0.98 | LLM judge |
 | Context recall | 0.97 | LLM judge |
 | Context precision | 0.81 | LLM judge |
@@ -347,23 +348,29 @@ the end. A run that is killed leaves it behind.
 
 `backend/loadtest` measures one backend replica with the 0.5 CPU and 1 GiB it gets in `infra/`.
 Postgres, Redis, sign-in and streaming are real; the model and the search are stand-ins with a fixed
-delay, so the numbers show what the app adds. The fastest possible answer takes 2.45 s. Ranges come
-from six runs on one laptop; earlier runs took up to twice as long:
+delay, so the numbers show what the app adds. Everybody asks three questions in one conversation.
+With these delays the fastest possible answer takes 2.75 s. Median answer, on one laptop:
 
-| People chatting at once | Failed answers | Answer, median | Failed lists | List of 50 documents, p95 |
-|---|---|---|---|---|
-| 1 | 0 | 2.5 s | 0 | under 0.1 s |
-| 20 | 0 | 2.5 - 3.3 s | 0 | 0.2 - 0.6 s |
-| 40 | 0 | 3.6 - 6.9 s | 0 | 0.4 - 0.9 s |
-| 80 | 0 | 6.3 - 9.7 s | 0 | 1.4 - 6.7 s |
+| People chatting at once | Agent (the default) | Classic mode |
+|---|---|---|
+| 10 | 2.8 - 3.0 s | 2.8 s |
+| 20 | 3.5 s | 2.8 s |
+| 40 | 6.9 - 7.7 s | 3.6 - 3.8 s |
+| 80 (one run) | 13.8 s | 7.5 s |
 
-The limit is the CPU: roughly 50 - 70 ms per 100-token answer, spread over the OpenAI SDK, the
-streaming and the database, with no single hot spot. Terraform adds a replica at 20 requests at
-once, up to three. That number was set before this test. The test puts the slowdown between 20 and
-40 people. Azure's own limits (tokens per minute) are not part of it.
+No answer and no request for the document list failed. The ranges come from three runs on one day;
+on other days classic mode took up to almost three times as long.
+
+The limit is the CPU: roughly 100 ms per 100-token answer with the agent and 55 ms in classic mode,
+counting everything the replica does meanwhile.
+Terraform adds a replica at 20 requests at once, up to three. That number was set before this test,
+and it fits: with the agent, 20 people wait 0.8 s longer than the fastest possible and 40 people
+4 to 5 s. Here the agent searches once per question; more searches cost more. Azure's own limits
+(tokens per minute) are not part of this test.
 
 ```bash
-docker compose -f backend/loadtest/compose.yml run --build --rm people
+docker compose -f backend/loadtest/compose.yml run --build --rm people            # the agent
+docker compose -f backend/loadtest/compose.yml run --build --rm people --classic
 docker compose -f backend/loadtest/compose.yml down -v
 ```
 
