@@ -83,8 +83,8 @@ You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) and t
 OpenAI, AI Search and Blob Storage. [Create them with `az`](docs/azure-setup.md).
 
 ```bash
-git clone https://github.com/UnuntriDev/Azure-RAG.git
-cd Azure-RAG
+git clone https://github.com/UnuntriDev/rag-assistant.git
+cd rag-assistant
 cp .env.example .env         # fill in the Azure endpoints and keys
 docker compose up --build    # http://localhost:3000
 ```

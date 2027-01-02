@@ -7,7 +7,7 @@ Only the current `main` branch receives security fixes.
 ## Reporting a vulnerability
 
 Please do not open a public issue. Use GitHub's private reporting instead:
-[Report a vulnerability](https://github.com/UnuntriDev/Azure-RAG/security/advisories/new).
+[Report a vulnerability](https://github.com/UnuntriDev/rag-assistant/security/advisories/new).
 
 Include:
 
