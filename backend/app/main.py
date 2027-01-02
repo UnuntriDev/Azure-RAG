@@ -87,22 +87,10 @@ async def lifespan(app: FastAPI):
 
 def _trace_requests(app: FastAPI) -> None:
     """Has to run before startup: by then the middleware stack is built and stays as it is."""
-    import opentelemetry.instrumentation.fastapi as otel_fastapi
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
-    route_details = otel_fastapi._get_route_details
-
-    def safe_route_details(scope):
-        # shortcut: 0.61b0 reads `.path` from FastAPI's included routers, which have none, when a
-        # request matches a path but not its method. Every CORS preflight is one, and got a 500.
-        # Remove once the instrumentation handles it.
-        try:
-            return route_details(scope)
-        except AttributeError:
-            return None
-
-    otel_fastapi._get_route_details = safe_route_details
     # Without exclude_spans every streamed piece of an answer would be a span of its own.
-    otel_fastapi.FastAPIInstrumentor.instrument_app(app, exclude_spans=["receive", "send"])
+    FastAPIInstrumentor.instrument_app(app, exclude_spans=["receive", "send"])
 
 
 def create_app() -> FastAPI:
@@ -113,6 +101,9 @@ def create_app() -> FastAPI:
         title="Azure RAG Knowledge Assistant",
         version="0.1.0",
         lifespan=lifespan,
+        # _trace_requests does this. FastAPI's own records would add several spans per request and
+        # put rejected input into the logs.
+        telemetry={"tracing": False, "metrics": False, "logs": False},
     )
 
     app.state.limiter = limiter

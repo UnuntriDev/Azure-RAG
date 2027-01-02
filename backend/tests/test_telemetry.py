@@ -52,7 +52,7 @@ def test_requests_are_traced_only_with_app_insights(connection_string, expected)
 
 
 def test_request_matching_a_path_but_not_its_method_survives_tracing():
-    """Every CORS preflight is such a request, and the tracing library answered it with a 500."""
+    """Every CORS preflight is such a request, and the tracing library once answered with a 500."""
     app = FastAPI()
     router = APIRouter()
     router.add_api_route("/thing", lambda: {}, methods=["GET"])
