@@ -319,7 +319,7 @@ with the same sections and different values, work rules, a price list, 120 order
 The company is invented, so the model cannot know the answers. 32 questions have an answer in the
 files; 8 sound as if they had one, and the app has to say that it does not know.
 
-Result of one run on 31 December 2026, classic mode, `gpt-4o-mini`, no semantic ranker:
+Result of one run on 2 January 2027, classic mode, `gpt-4o-mini`, no semantic ranker:
 
 | Metric | Score | How it is scored |
 |---|---|---|
@@ -328,7 +328,7 @@ Result of one run on 31 December 2026, classic mode, `gpt-4o-mini`, no semantic 
 | Admits that the documents do not say | 8 of 8 | exact sentence |
 | Faithfulness | 0.98 | LLM judge |
 | Context recall | 0.97 | LLM judge |
-| Context precision | 0.81 | LLM judge |
+| Context precision | 0.83 | LLM judge |
 | Answer relevancy | 0.79 | LLM judge |
 
 Read it with care:
