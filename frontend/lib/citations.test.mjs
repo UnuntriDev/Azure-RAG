@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { citedIndex, findSourceIndex, linkCitations } from "./citations.ts";
+import { citedIndex, citedSources, findSourceIndex, linkCitations } from "./citations.ts";
 
 const sources = [
   { filename: "raport.pdf", location: "s. 12" },
@@ -39,6 +39,14 @@ test("links known citations and leaves invented ones as text", () => {
   );
   assert.equal(linkCitations("[1, 9] [0]", sources), "[1](#cite:0) [9] [0]");
   assert.equal(linkCitations("[aneks[1].pdf, s. 3]", sources), "[5](#cite:4)");
+});
+
+test("cited sources: every fragment of a cited page, and nothing the answer does not cite", () => {
+  const pages = [...sources, { filename: "raport.pdf", location: "s. 1" }];
+  const cited = (text) => [...citedSources(text, pages)];
+  assert.deepEqual(cited("B [umowa.pdf, s. 1]. A [raport.pdf, s. 1]."), [1, 3, 5]);
+  assert.deepEqual(cited("[6]"), [5]);
+  assert.deepEqual(cited("[raport.pdf, s. 99] `[1]` [7](#cite:0)"), []);
 });
 
 test("accepts only links that linkCitations could have made", () => {

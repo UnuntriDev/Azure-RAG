@@ -53,6 +53,20 @@ export function linkCitations(text: string, sources: CitedSource[]): string {
 }
 
 /**
+ * Indexes of the sources the answer cites. Fragments of one page share a label, so a citation
+ * of that label covers all of them.
+ */
+export function citedSources(text: string, sources: CitedSource[]): Set<number> {
+  const linked = new Set<number>();
+  for (const [, label, i] of linkCitations(text, sources).matchAll(/\[(\d+)\]\(#cite:(\d+)\)/g)) {
+    const index = citedIndex(CITE_HREF + i, label, sources.length);
+    if (index !== null) linked.add(index);
+  }
+  const first = (s: CitedSource) => findSourceIndex(`${s.filename}, ${s.location}`, sources);
+  return new Set([...sources.keys()].filter((i) => linked.has(i) || linked.has(first(sources[i]))));
+}
+
+/**
  * Source index of a link made by linkCitations, or null. The link text has to match too, so a
  * "[raport.pdf, s. 99](#cite:0)" written by the model does not pass for a citation.
  */

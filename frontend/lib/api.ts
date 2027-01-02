@@ -10,6 +10,7 @@ import type {
   DocumentRead,
   DocumentUploadResponse,
   PromptVersion,
+  Rating,
   Source,
   TraceRead,
 } from "@/types/api";
@@ -100,7 +101,7 @@ export interface ChatStreamCallbacks {
   onTool: (name: string) => void;
   onDelta: (content: string) => void;
   onSources: (sources: Source[]) => void;
-  onDone: (latencyMs: number) => void;
+  onDone: (latencyMs: number, messageId: string) => void;
 }
 
 /**
@@ -154,7 +155,7 @@ async function chatStream(
             callbacks.onSources(message.data);
             break;
           case "done":
-            callbacks.onDone(message.data.latency_ms);
+            callbacks.onDone(message.data.latency_ms, message.data.message_id);
             // The answer is complete: a connection that breaks while closing must not fail it.
             void reader.cancel();
             return;
@@ -165,6 +166,13 @@ async function chatStream(
       }
     }
   }
+}
+
+/** Link to the file as it was uploaded. A PDF opens in the browser, other types are downloaded. */
+export function originalFile(id: string, filename: string, page?: number) {
+  const url = `${API_URL}/api/documents/${id}/file`;
+  if (!filename.toLowerCase().endsWith(".pdf")) return { href: url, label: "Pobierz oryginał" };
+  return { href: page ? `${url}#page=${page}` : url, label: "Otwórz oryginał" };
 }
 
 export const api = {
@@ -187,6 +195,11 @@ export const api = {
   chatStream,
   listConversations: (cursor: string | null) => requestPage<ConversationRead>("/api/chat", cursor),
   getConversation: (id: string) => request<ConversationDetail>(`/api/chat/${id}`),
+  rateMessage: (id: string, rating: Rating | null) =>
+    request<void>(`/api/chat/messages/${id}/rating`, {
+      method: "PUT",
+      body: JSON.stringify({ rating }),
+    }),
   deleteConversation: (id: string) =>
     request<void>(`/api/chat/${id}`, { method: "DELETE" }),
 };

@@ -1,11 +1,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 import type { ChatSSEEvent, ConversationRead, DocumentRead, Source } from "../types/api";
 
-import { json, openSite, siteDir, type Api } from "./site";
+import { APP, json, openSite, siteDir, type Api } from "./site";
 
 const NOW = "2026-01-15T10:00:00Z";
 const document = (n: number): DocumentRead => ({
@@ -18,6 +18,19 @@ const document = (n: number): DocumentRead => ({
   updated_at: NOW,
 });
 const conversation: ConversationRead = { id: "c1", title: "Pytanie o umowę", created_at: NOW, updated_at: NOW };
+
+const stream = (events: ChatSSEEvent[]) => (route: Route) =>
+  route.fulfill({
+    contentType: "text/event-stream",
+    body: events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join(""),
+  });
+
+async function ask(page: Page, text: string) {
+  const question = page.getByRole("textbox", { name: "Pytanie o dokumenty" });
+  await expect(question).toHaveAttribute("placeholder", /Zadaj pytanie/); // the documents are loaded
+  await question.fill(text);
+  await question.press("Enter");
+}
 
 test("a page script that loads late does not break hydration", async ({ context }) => {
   // Without the Suspense boundary in app/layout.tsx about one load in five failed on Next.js 15.
@@ -60,29 +73,89 @@ test("a citation opens its source, and an image in an answer is never requested"
     score: 1,
     content: "Termin płatności wynosi 30 dni.",
   };
+  const deleted: Source = { ...source, document_id: "d2", filename: "stara.pdf", content: "" };
   const events: ChatSSEEvent[] = [
     { event: "conversation", data: { id: "c1" } },
     { event: "delta", data: { content: "Masz 30 dni [umowa.pdf, s. 2]. ![x](https://evil.test/?q=30)" } },
-    { event: "sources", data: [source] },
-    { event: "done", data: { latency_ms: 5 } },
+    { event: "sources", data: [source, deleted] },
+    { event: "done", data: { latency_ms: 5, message_id: "m1" } },
   ];
   const outside = await openSite(page, "open", {
     "GET /api/documents": json({ items: [document(1)], next_cursor: null }),
-    "POST /api/chat": (route) =>
-      route.fulfill({
-        contentType: "text/event-stream",
-        body: events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join(""),
-      }),
+    "POST /api/chat": stream(events),
   });
   await page.goto("/");
-  const question = page.getByRole("textbox", { name: "Pytanie o dokumenty" });
-  await expect(question).toHaveAttribute("placeholder", /Zadaj pytanie/);
-  await question.fill("Ile mam dni?");
-  await question.press("Enter");
+  await ask(page, "Ile mam dni?");
 
   await page.getByRole("button", { name: "Źródło 1" }).click();
   await expect(page.getByText(source.content)).toBeVisible();
+  const original = page.getByRole("link", { name: "Otwórz oryginał" });
+  await expect(original).toHaveAttribute("href", `${APP}/api/documents/d1/file#page=2`);
+  await expect(page.getByRole("button", { name: /stara\.pdf/ })).toHaveCount(0); // found, but not cited
+  await page.getByRole("button", { name: "Pozostałe znalezione fragmenty (1)" }).click();
+  await page.getByRole("button", { name: /stara\.pdf/ }).click();
+  await expect(page.getByText("Dokument został usunięty.")).toBeVisible();
+  await expect(original).toHaveCount(1); // still only the first one
   expect(outside).toEqual([]);
+});
+
+/** An answer streamed with the server's id m1, and the ratings the server was asked to save. */
+async function openAnswer(page: Page, answerRating: (n: number, route: Route) => unknown) {
+  const ratings: (string | null)[] = [];
+  const events: ChatSSEEvent[] = [
+    { event: "delta", data: { content: "Masz 30 dni." } },
+    { event: "done", data: { latency_ms: 5, message_id: "m1" } },
+  ];
+  await openSite(page, "open", {
+    "GET /api/documents": json({ items: [document(1)], next_cursor: null }),
+    "POST /api/chat": stream(events),
+    "PUT /api/chat/messages/m1/rating": (route) =>
+      answerRating(ratings.push(route.request().postDataJSON().rating), route),
+  });
+  await page.goto("/");
+  await ask(page, "Ile mam dni?");
+  return {
+    ratings,
+    good: page.getByRole("button", { name: "Dobra odpowiedź" }),
+    bad: page.getByRole("button", { name: "Zła odpowiedź" }),
+  };
+}
+
+test("a second click takes a rating back, and a refused one returns to the old state", async ({ page }) => {
+  const { ratings, good, bad } = await openAnswer(page, (n, route) =>
+    n === 4 ? json({ detail: "Nie zapisano." }, 500)(route) : route.fulfill({ status: 204 }),
+  );
+  await good.click();
+  await expect(good).toHaveAttribute("aria-pressed", "true");
+  await good.click();
+  await expect(good).toHaveAttribute("aria-pressed", "false");
+
+  await good.click();
+  await bad.click(); // refused
+  await expect(page.getByText("Nie zapisano.")).toBeVisible();
+  await expect(good).toHaveAttribute("aria-pressed", "true");
+  await expect(bad).toHaveAttribute("aria-pressed", "false");
+  expect(ratings).toEqual(["up", null, "up", "down"]);
+});
+
+test("a rating shows at once, and the next one waits for it to be saved", async ({ page }) => {
+  let save = () => {};
+  const held = new Promise<void>((resolve) => (save = resolve));
+  const { ratings, good, bad } = await openAnswer(page, async (n, route) => {
+    if (n === 1) await held;
+    return route.fulfill({ status: 204 });
+  });
+  await good.click();
+  await expect(good).toHaveAttribute("aria-pressed", "true");
+  await bad.click();
+  await expect(bad).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(300); // time enough for a request that does not wait
+  expect(ratings).toEqual(["up"]);
+
+  save();
+  await expect.poll(() => ratings).toEqual(["up", "down"]);
+  await expect(bad).toHaveAttribute("aria-pressed", "true");
+  await expect(good).toHaveAttribute("aria-pressed", "false");
 });
 
 test("deleting asks first, works from the keyboard and gives focus back", async ({ page }) => {
