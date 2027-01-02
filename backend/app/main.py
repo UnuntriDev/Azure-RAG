@@ -101,8 +101,8 @@ def create_app() -> FastAPI:
         title="Azure RAG Knowledge Assistant",
         version="0.1.0",
         lifespan=lifespan,
-        # _trace_requests does this. FastAPI's own records would add several spans per request and
-        # put rejected input into the logs.
+        # _trace_requests does this, and only with App Insights set. FastAPI's own records would
+        # add several spans per request.
         telemetry={"tracing": False, "metrics": False, "logs": False},
     )
 
