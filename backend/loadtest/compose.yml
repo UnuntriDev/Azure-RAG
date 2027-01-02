@@ -1,5 +1,5 @@
 # One backend replica with the CPU and memory it gets in infra/apps.tf, and no Azure:
-#   docker compose -f backend/loadtest/compose.yml run --build --rm people
+#   docker compose -f backend/loadtest/compose.yml run --build --rm people [--classic] [people ...]
 #   docker compose -f backend/loadtest/compose.yml down -v
 name: azure-rag-loadtest
 
