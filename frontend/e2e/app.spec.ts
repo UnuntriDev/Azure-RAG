@@ -142,3 +142,16 @@ test("a list longer than one page loads the rest", async ({ page }) => {
   await expect(page.getByText("plik-2.pdf")).toBeVisible();
   await expect(page.getByText("plik-1.pdf")).toBeVisible();
 });
+
+test("the menu opens a page and marks it, and a wrong address says so", async ({ page }) => {
+  await openSite(page, "open");
+  await page.goto("/");
+  const documents = page.getByRole("link", { name: "Dokumenty" });
+  await documents.click();
+  await expect(page.getByRole("heading", { name: "Dokumenty" })).toBeVisible();
+  await expect(documents).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Asystent" })).not.toHaveAttribute("aria-current");
+
+  await page.goto("/nie-ma");
+  await expect(page.getByRole("heading", { name: "Nie ma takiej strony" })).toBeVisible();
+});

@@ -13,7 +13,7 @@ export type Api = Record<string, (route: Route) => unknown>;
 export const json = (body: unknown, status = 200) => (route: Route) =>
   route.fulfill({ status, json: body });
 
-// The export has a folder next to every page: documents/ and documents.html.
+// A page is a folder with an index.html, so the folder itself does not count.
 const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile();
 
 const EMPTY = { items: [], next_cursor: null };
@@ -39,9 +39,8 @@ export async function openSite(page: Page, variant: Variant, api: Api = {}): Pro
       const handler = handlers[`${route.request().method()} ${url.pathname}`];
       return handler ? handler(route) : route.fulfill({ status: 404, json: { detail: "brak" } });
     }
-    const name = url.pathname === "/" ? "index.html" : url.pathname.slice(1);
-    const path = [name, `${name}.html`].map((n) => join(siteDir(variant), n)).find(isFile);
-    return path ? route.fulfill({ path }) : route.fulfill({ status: 404 });
+    const path = [url.pathname, `${url.pathname}/index.html`].map((n) => join(siteDir(variant), n)).find(isFile);
+    return route.fulfill(path ? { path } : { status: 404, path: join(siteDir(variant), "404.html") });
   });
   return outside;
 }
