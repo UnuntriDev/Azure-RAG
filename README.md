@@ -12,6 +12,13 @@ Next.js 15 + shadcn/ui.
 
 ## Preview
 
+[![One-minute demo of the assistant](docs/demo.webp)](docs/demo.mp4)
+
+One minute, recorded on a local run with Azure (click for the sharper MP4). It uploads a PDF and opens
+the page that the answer cites. The agent compares two contracts in a table and calculates the
+penalties. The assistant says so when the documents hold no answer, and a trace shows the tools and
+the time of every answer. The documents are made up, and the blue captions are not part of the app.
+
 ![Assistant - main dashboard](docs/screenshot-home.png)
 
 ![Chat with grounded answer](docs/screenshot-chat.png)
