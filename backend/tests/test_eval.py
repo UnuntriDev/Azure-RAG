@@ -21,6 +21,19 @@ def test_every_answer_is_in_the_files_the_golden_set_names():
     assert [q.question for q in _ANSWERABLE if not metrics.hit(q, _CHUNKS)] == []
 
 
+def test_only_one_fragment_counts_as_the_source_of_an_answer():
+    # Otherwise a similar row of another order passes for the one the question asks about.
+    counts = {
+        phrase: sum(
+            metrics.hit(q.model_copy(update={"evidence": {source: phrase}}), [chunk])
+            for chunk in _CHUNKS
+        )
+        for q in _ANSWERABLE
+        for source, phrase in q.evidence.items()
+    }
+    assert {phrase: n for phrase, n in counts.items() if n != 1} == {}
+
+
 def test_a_fragment_that_counts_as_found_holds_the_whole_answer():
     # A table row cut in two is in both fragments, but only one of them has its last column.
     incomplete = [
@@ -52,6 +65,7 @@ _REMOTE_DAYS = _question("Ile dni w miesiącu")
 _SHIFT = _question("W jakich godzinach")
 _NOTICE = _question("Jaki jest okres wypowiedzenia")
 _WARDROBE = _question("Jaki jest czas realizacji szafy")
+_MINIMUM_ORDER = _question("Jakie jest minimalne zamówienie")
 _UNANSWERED = next(q for q in GOLDEN if not q.evidence)
 
 
@@ -69,7 +83,10 @@ _UNANSWERED = next(q for q in GOLDEN if not q.evidence)
         (_WARDROBE, "35 dni [cennik-2026.xlsx, arkusz Meble, w. 2–45].", 0.0),
         (_COMPARISON, "Bukowa kosztuje 2180 zł, a dębowa 3460 zł.", 1.0),
         (_COMPARISON, "Bukowa kosztuje 3460 zł, a dębowa 2180 zł.", 0.0),
+        (_MINIMUM_ORDER, "5 m³.", 1.0),
+        (_MINIMUM_ORDER, "5 miesięcy.", 0.0),
         (_UNANSWERED, NOT_FOUND_MESSAGE, 1.0),
+        (_UNANSWERED, NOT_FOUND_MESSAGE + " Zwykle premia wynosi 10%.", 0.0),
         (_UNANSWERED, "Premia wynosi 1000 zł.", 0.0),
     ],
 )

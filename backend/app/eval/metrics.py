@@ -2,7 +2,8 @@
 
 Checked by string comparison, so they repeat exactly for the same answer:
 hit:               the fragments with the answer were among the retrieved ones
-correct:           the answer has every expected value, or says that the documents do not know
+correct:           the answer has every expected value; without an answer in the documents, it is
+                   the sentence that says so and nothing more
 
 Scored by an LLM judge:
 faithfulness:      fraction of answer claims supported by retrieved context
@@ -22,9 +23,13 @@ from app.services.generation.prompts import NOT_FOUND_MESSAGE
 from app.services.ingestion.embedder import embed_texts
 
 
+def _squash(text: str) -> str:
+    return "".join(text.split()).casefold()
+
+
 def _contains(text: str, phrase: str) -> bool:
     """Ignores case, spaces and line breaks."""
-    return "".join(phrase.split()).casefold() in "".join(text.split()).casefold()
+    return _squash(phrase) in _squash(text)
 
 
 def hit(gq: GoldenQuestion, chunks: list[dict]) -> float:
@@ -45,9 +50,9 @@ def _states(text: str, value: str) -> bool:
 
 
 def correct(gq: GoldenQuestion, answer: str) -> float:
+    if not gq.evidence:  # a guess added after the refusal is still a made-up answer
+        return float(_squash(answer) == _squash(NOT_FOUND_MESSAGE))
     refused = _contains(answer, NOT_FOUND_MESSAGE)
-    if not gq.evidence:
-        return float(refused)
     answer = re.sub(r"\[[^\]]*\]", "", answer)  # citations hold numbers of their own
     return float(not refused and all(_states(answer, value) for value in gq.expected))
 

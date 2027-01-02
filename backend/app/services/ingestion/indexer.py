@@ -95,20 +95,20 @@ async def _remove_chunks(document_id: uuid.UUID, count: int) -> None:
         await client.close()
 
 
-_index_ready = False
+_indexes_ready: set[str] = set()  # indexes this process has already created or found
 
 
 async def _ensure_index_once(settings: Settings) -> None:
     """Once per process, not per file. An index deleted later needs a restart."""
-    global _index_ready
-    if _index_ready:
+    name = settings.azure_search_index_name
+    if name in _indexes_ready:
         return
     index_client = make_index_client(settings)
     try:
-        await ensure_index(index_client, settings.azure_search_index_name)
+        await ensure_index(index_client, name)
     finally:
         await index_client.close()
-    _index_ready = True
+    _indexes_ready.add(name)
 
 
 async def index_chunks(
