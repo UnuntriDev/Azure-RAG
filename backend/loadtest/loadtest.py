@@ -27,7 +27,9 @@ SEARCH_S = 0.1
 FIRST_TOKEN_S = 0.3
 TOKENS = 100
 TOKEN_S = 0.02
-FASTEST_FIRST_TOKEN_S = EMBEDDING_S + SEARCH_S + FIRST_TOKEN_S
+# The model is called once before the answer: the agent asks for a search, classic mode rewrites a
+# follow-up question. Only the first question in classic mode goes without, 0.3 s faster.
+FASTEST_FIRST_TOKEN_S = FIRST_TOKEN_S + EMBEDDING_S + SEARCH_S + FIRST_TOKEN_S
 FASTEST_ANSWER_S = FASTEST_FIRST_TOKEN_S + TOKENS * TOKEN_S
 
 fake_openai = FastAPI()
@@ -43,10 +45,27 @@ async def embeddings(deployment: str):
 
 @fake_openai.post("/openai/deployments/{deployment}/chat/completions")
 async def completions(deployment: str, request: Request):
+    asked = await request.json()
+    # Its own text every time, or the search cache would answer.
+    query = f"Pytanie {uuid.uuid4()}"
+    if not asked.get("stream"):  # a follow-up question to rewrite
+        await asyncio.sleep(FIRST_TOKEN_S)
+        message = {"role": "assistant", "content": query}
+        choice = {"index": 0, "message": message, "finish_reason": "stop"}
+        body = {"id": "x", "object": "chat.completion", "created": 0, "model": deployment}
+        return body | {"choices": [choice]}
+
     def piece(delta: dict, finish: str | None = None) -> str:
         choice = {"index": 0, "delta": delta, "finish_reason": finish}
         body = {"id": "x", "object": "chat.completion.chunk", "created": 0, "model": deployment}
         return f"data: {json.dumps(body | {'choices': [choice]})}\n\n"
+
+    async def tool_call():
+        await asyncio.sleep(FIRST_TOKEN_S)
+        function = {"name": "search_documents", "arguments": json.dumps({"query": query})}
+        call = {"index": 0, "id": f"call_{uuid.uuid4().hex}", "type": "function"}
+        yield piece({"role": "assistant", "tool_calls": [call | {"function": function}]})
+        yield piece({}, "tool_calls") + "data: [DONE]\n\n"
 
     async def stream():
         start = time.perf_counter()
@@ -57,7 +76,13 @@ async def completions(deployment: str, request: Request):
             yield piece({"content": "słowo "})
         yield piece({}, "stop") + "data: [DONE]\n\n"
 
-    return StreamingResponse(stream(), media_type="text/event-stream")
+    searching = asked.get("tools") and asked["messages"][-1]["role"] != "tool"
+    return StreamingResponse(tool_call() if searching else stream(), media_type="text/event-stream")
+
+
+def _document_id(i: int) -> uuid.UUID:
+    """The same in the backend and here: the app blanks sources of documents it does not have."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"loadtest-{i}")
 
 
 class _FakeSearch:
@@ -67,7 +92,7 @@ class _FakeSearch:
         async def results():
             for i in range(top):
                 yield {
-                    "document_id": str(uuid.uuid4()),
+                    "document_id": str(_document_id(i)),
                     "filename": f"plik-{i}.pdf",
                     "page": 1,
                     "chunk_index": i,
@@ -86,15 +111,18 @@ def backend() -> FastAPI:
     return app
 
 
-async def _ask(client: httpx.AsyncClient, user: str) -> tuple[float, float] | None:
+async def _ask(
+    client: httpx.AsyncClient, user: str, agent: bool, conversation: dict
+) -> tuple[float, float] | None:
     """Seconds to the first word and to the end of the answer, or None if it failed."""
     start = time.perf_counter()
     first = None
-    # A question of its own, or the search cache would answer.
-    body = {"question": f"Pytanie {uuid.uuid4()}", "agent": False}
+    body = {"question": f"Pytanie {uuid.uuid4()}", "agent": agent, **conversation}
     try:
         async with client.stream("POST", "/api/chat", json=body, headers=_auth(user)) as response:
             async for line in response.aiter_lines():
+                if line.startswith('data: {"id":'):
+                    conversation["conversation_id"] = json.loads(line[6:])["id"]
                 if line == "event: delta" and first is None:
                     first = time.perf_counter() - start
                 if line == "event: done" and first is not None:
@@ -108,18 +136,26 @@ def _auth(user: str) -> dict:
     return {"Authorization": f"Bearer {issue_session({'sub': user, 'email': user})}"}
 
 
-async def _person(client: httpx.AsyncClient, user: str, delay: float) -> list:
+async def _person(client: httpx.AsyncClient, user: str, agent: bool, delay: float) -> list:
+    """Three questions in one conversation."""
     await asyncio.sleep(delay)
-    return [await _ask(client, user) for _ in range(3)]
+    conversation: dict = {}
+    return [await _ask(client, user, agent, conversation) for _ in range(3)]
 
 
 async def _add_documents() -> None:
     """One full page of the document list."""
     async with SessionLocal() as db:
-        db.add_all(
-            Document(filename=f"plik-{i}.pdf", status="indexed", user_id="browser", chunk_count=1)
-            for i in range(50)
-        )
+        for i in range(50):
+            await db.merge(  # a second run finds them there
+                Document(
+                    id=_document_id(i),
+                    filename=f"plik-{i}.pdf",
+                    status="indexed",
+                    user_id="browser",
+                    chunk_count=1,
+                )
+            )
         await db.commit()
 
 
@@ -144,7 +180,8 @@ def _p95(values: list[float]) -> float:
     return statistics.quantiles(values, n=20)[-1]
 
 
-async def main(url: str, levels: list[int]) -> None:
+async def main(url: str, agent: bool, levels: list[int]) -> None:
+    print(f"{'Agent' if agent else 'Classic'} mode. ", end="")
     print(f"Fastest possible: first word {FASTEST_FIRST_TOKEN_S:.2f} s, ", end="")
     print(f"answer {FASTEST_ANSWER_S:.2f} s\n")
     print("| people | failed | first word p50 / p95 | answer p50 / p95 | list failed | list p95 |")
@@ -152,12 +189,12 @@ async def main(url: str, levels: list[int]) -> None:
     await _add_documents()
     limits = httpx.Limits(max_connections=None)
     async with httpx.AsyncClient(base_url=url, timeout=60, limits=limits) as client:
-        await _ask(client, "warm-up")
+        await _ask(client, "warm-up", agent, {})
         for people in levels:
             # Spread over one answer: people do not all press Enter in the same millisecond.
             chats = asyncio.gather(
                 *(
-                    _person(client, f"u{people}-{i}", i / people * FASTEST_ANSWER_S)
+                    _person(client, str(uuid.uuid4()), agent, i / people * FASTEST_ANSWER_S)
                     for i in range(people)
                 )
             )
@@ -183,6 +220,7 @@ async def main(url: str, levels: list[int]) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://backend:8000")
+    parser.add_argument("--classic", action="store_true", help="one search, without the agent")
     parser.add_argument("people", nargs="*", type=int, default=[1, 20, 40, 80])
     args = parser.parse_args()
-    asyncio.run(main(args.url, args.people))
+    asyncio.run(main(args.url, not args.classic, args.people))

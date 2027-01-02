@@ -21,7 +21,12 @@ from app.config import Settings, get_settings
 from app.eval import metrics
 from app.eval.golden_set import GOLDEN, GoldenQuestion
 from app.services.generation.generator import generate_answer
-from app.services.generation.prompts import PROMPT_VERSION, format_chunk, get_prompt
+from app.services.generation.prompts import (
+    PROMPT_VERSION,
+    PROMPT_VERSIONS,
+    format_chunk,
+    get_prompt,
+)
 from app.services.ingestion.chunker import chunk_segments
 from app.services.ingestion.embedder import make_openai_client
 from app.services.ingestion.indexer import index_chunks
@@ -124,7 +129,7 @@ def _mean(rows: list[dict], key: str) -> float:
 
 
 async def run(search, prompt_version: str = PROMPT_VERSION) -> dict:
-    system_prompt = get_prompt(prompt_version)  # raises KeyError on unknown version
+    system_prompt = get_prompt(prompt_version)
     settings = get_settings()
     # Many retries: one run makes dozens of judge calls and hits the rate limit of small tiers.
     client = make_openai_client(settings).with_options(max_retries=8)
@@ -188,8 +193,12 @@ def _print_summary(report: dict, out_path: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Eval the RAG pipeline against the golden set.")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--prompt", default=PROMPT_VERSION, help="prompt version to score")
-    group.add_argument("--compare", nargs="+", metavar="V", help="score & diff several versions")
+    group.add_argument(
+        "--prompt", default=PROMPT_VERSION, choices=PROMPT_VERSIONS, help="prompt version to score"
+    )
+    group.add_argument(
+        "--compare", nargs="+", choices=PROMPT_VERSIONS, help="score & diff several versions"
+    )
     args = parser.parse_args()
 
     asyncio.run(evaluate(args.compare or [args.prompt]))

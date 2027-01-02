@@ -152,7 +152,7 @@ GOLDEN: list[GoldenQuestion] = [
         "Minimalne zamówienie u Drewpol Wschód to 5 m³.",
         _OAK,
         "Minimalne zamówienie to 5 m³",
-        "5 ?m",
+        "5 ?(m³|m3|metr)",
     ),
     _q(
         "Kto prowadzi umowę po stronie dostawcy tarcicy bukowej?",
@@ -216,7 +216,10 @@ GOLDEN: list[GoldenQuestion] = [
         "Jaki status ma zamówienie Z/088/2026?",
         "Zamówienie Z/088/2026 jest zrealizowane.",
         _ORDERS,
-        "65961 | Status: zrealizowane",  # the fragment before it cuts this row short
+        # Not the number: the fragment before it has that too, but cuts this row short. The client
+        # tells it from Z/065/2026, which has the same product, value and status.
+        "Klient: Restauracja Koliba | Kod produktu: SJ-114 | Produkt: Szafa Morskie Oko (dąb) "
+        "| Sztuk: 7 | Wartość netto zł: 65961 | Status: zrealizowane",
         "zrealizowane",
     ),
     _q(
