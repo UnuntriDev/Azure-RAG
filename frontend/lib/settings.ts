@@ -29,6 +29,15 @@ function saveSettings(s: AppSettings): void {
 let current: AppSettings | null = null; // read on first use, kept when storage is blocked
 const listeners = new Set<() => void>();
 
+// Another tab changed the settings. Not in subscribe: no component may be using them right now.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key !== STORAGE_KEY && e.key !== null) return; // null: the whole storage was cleared
+    current = null;
+    listeners.forEach((listener) => listener());
+  });
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);

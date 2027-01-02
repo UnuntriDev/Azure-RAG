@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import type { ChatSSEEvent, ConversationRead, DocumentRead, Source } from "../types/api";
 
@@ -141,6 +141,40 @@ test("a list longer than one page loads the rest", async ({ page }) => {
   await page.getByRole("button", { name: "Pokaż więcej" }).click();
   await expect(page.getByText("plik-2.pdf")).toBeVisible();
   await expect(page.getByText("plik-1.pdf")).toBeVisible();
+});
+
+test("the default chat mode is kept, and reaches a tab that is already open", async ({ context }) => {
+  const sent: boolean[] = [];
+  const api: Api = {
+    "GET /api/documents": json({ items: [document(1)], next_cursor: null }),
+    "POST /api/chat": (route) => {
+      sent.push(route.request().postDataJSON().agent);
+      return json({ detail: "dość" }, 500)(route);
+    },
+  };
+  const agentButton = (page: Page) => page.getByRole("button", { name: "Agent", exact: true });
+  const chat = await context.newPage();
+  const settings = await context.newPage();
+  await openSite(chat, "open", api);
+  await openSite(settings, "open", api);
+  await chat.goto("/");
+  await expect(agentButton(chat)).toHaveAttribute("aria-pressed", "true");
+
+  await settings.goto("/settings/");
+  await settings.getByRole("button", { name: /^Tryb RAG/ }).click();
+  await expect(agentButton(chat)).toHaveAttribute("aria-pressed", "false");
+
+  await chat.reload();
+  await expect(agentButton(chat)).toHaveAttribute("aria-pressed", "false");
+  const question = chat.getByRole("textbox", { name: "Pytanie o dokumenty" });
+  await expect(question).toHaveAttribute("placeholder", /Zadaj pytanie/);
+  await question.fill("Ile mam dni?");
+  await question.press("Enter");
+  await agentButton(chat).click(); // this chat only
+  await question.fill("A teraz?");
+  await expect(chat.getByRole("button", { name: "Wyślij", exact: true })).toBeEnabled();
+  await question.press("Enter");
+  await expect.poll(() => sent).toEqual([false, true]);
 });
 
 test("the menu opens a page and marks it, and a wrong address says so", async ({ page }) => {
