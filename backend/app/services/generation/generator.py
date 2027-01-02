@@ -20,8 +20,8 @@ def build_messages(
 ) -> list[dict]:
     """System prompt + optional history + user turn with numbered context fragments.
 
-    All chunks go in: they are shown to the user as the sources of the answer. TOP_K and the
-    chunk size keep the prompt short.
+    All chunks go in: they are shown to the user as the sources of the answer. TOP_K, the chunk
+    size and the limit on file names keep the prompt short.
     """
     context = "\n\n".join(f"[{i}] {format_chunk(c)}" for i, c in enumerate(chunks, start=1))
     messages: list[dict] = [{"role": "system", "content": system_prompt or SYSTEM_PROMPT}]

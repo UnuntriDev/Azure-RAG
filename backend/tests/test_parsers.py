@@ -53,6 +53,10 @@ class TestValidateUpload:
     def test_valid_xlsx(self):
         assert validate_upload("data.xlsx", b"PK\x03\x04 rest") is None
 
+    def test_name_length(self):
+        assert validate_upload("a" * 251 + ".csv", b"a,b") is None
+        assert "za długa" in validate_upload("a" * 252 + ".csv", b"a,b")
+
     def test_unsupported_extension(self):
         err = validate_upload("image.png", b"PNG data")
         assert err is not None

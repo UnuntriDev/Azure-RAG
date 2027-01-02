@@ -32,6 +32,7 @@ class ParsedSegment:
 
 SUPPORTED_EXTENSIONS = (".pdf", ".docx", ".xlsx", ".csv")
 LEGACY_EXTENSIONS = (".doc", ".xls")  # known-but-unsupported (old binary Office formats)
+MAX_FILENAME_CHARS = 255  # the name goes into the prompt with every fragment of the file
 
 _PDF_MAGIC = b"%PDF-"
 _ZIP_MAGIC = b"PK\x03\x04"  # OOXML (.docx/.xlsx) are ZIP archives
@@ -65,6 +66,8 @@ def validate_upload(filename: str, data: bytes) -> str | None:
 
     Centralised here so the format allowlist lives next to the parsers it gates.
     """
+    if len(filename) > MAX_FILENAME_CHARS:
+        return f"Nazwa pliku jest za długa (limit {MAX_FILENAME_CHARS} znaków). Skróć ją."
     ext = _ext(filename)
     if ext in LEGACY_EXTENSIONS:
         return f"Format {ext} nie jest obsługiwany. Zapisz jako .docx/.xlsx i spróbuj ponownie."
