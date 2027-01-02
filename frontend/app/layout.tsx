@@ -39,7 +39,8 @@ export default function RootLayout({
             <Header />
             <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8">
               {/* Without it, a page script that loads late suspends hydration of the whole document,
-                  and React then loses its place in the HTML and renders everything again (#418). */}
+                  and React then loses its place in the HTML and renders everything again (#418). Seen on
+                  Next.js 15; 16.5 did not fail without it in 256 loads, so this is a precaution. */}
               <Suspense>{children}</Suspense>
             </main>
           </AuthGuard>

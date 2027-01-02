@@ -115,7 +115,7 @@ function UserDropdown({ user, logout }: { user: User; logout: () => void }) {
 }
 
 export function Header() {
-  const pathname = usePathname();
+  const pathname = usePathname().replace(/(.)\/$/, "$1"); // "/documents/", but "/" stays
   const { user, logout } = useAuthContext();
 
   return (

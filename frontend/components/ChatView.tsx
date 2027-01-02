@@ -95,12 +95,8 @@ export function ChatView() {
     [],
   );
   const { settings } = useSettings();
-  const [agentMode, setAgentMode] = useState(true);
-
-  // Sync with user's saved preference on first load.
-  useEffect(() => {
-    setAgentMode(settings.defaultChatMode === "agent");
-  }, [settings.defaultChatMode]);
+  const [agentChoice, setAgentChoice] = useState<boolean | null>(null); // null: the saved preference
+  const agentMode = agentChoice ?? settings.defaultChatMode === "agent";
   const [promptVersion, setPromptVersion] = useState("v1");
 
   // The newest page is enough: attachments are files uploaded a moment ago.
@@ -359,7 +355,7 @@ export function ChatView() {
             <button
               type="button"
               aria-pressed={agentMode}
-              onClick={() => setAgentMode((v) => !v)}
+              onClick={() => setAgentChoice(!agentMode)}
               title={
                 agentMode
                   ? "Tryb agenta: model sam wybiera narzędzia (wyszukiwanie, porównanie, kalkulator)"

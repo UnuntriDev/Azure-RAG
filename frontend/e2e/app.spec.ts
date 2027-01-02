@@ -1,8 +1,11 @@
-import { expect, test } from "@playwright/test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect, test, type Page } from "@playwright/test";
 
 import type { ChatSSEEvent, ConversationRead, DocumentRead, Source } from "../types/api";
 
-import { json, openSite, type Api } from "./site";
+import { json, openSite, siteDir, type Api } from "./site";
 
 const NOW = "2026-01-15T10:00:00Z";
 const document = (n: number): DocumentRead => ({
@@ -17,9 +20,15 @@ const document = (n: number): DocumentRead => ({
 const conversation: ConversationRead = { id: "c1", title: "Pytanie o umowę", created_at: NOW, updated_at: NOW };
 
 test("a page script that loads late does not break hydration", async ({ context }) => {
-  // Without the Suspense boundary in app/layout.tsx about one load in five failed.
+  // Without the Suspense boundary in app/layout.tsx about one load in five failed on Next.js 15.
+  // Next.js 16.5 passes without it too.
   test.slow(); // 24 pages at once take longer than the usual limit on two cores
   const pages = 24;
+  // The names are hashes, so the script of app/error.tsx is found by its text.
+  const chunks = join(siteDir("open"), "_next/static/chunks");
+  const late = readdirSync(chunks).filter(
+    (name) => name.endsWith(".js") && readFileSync(join(chunks, name), "utf8").includes("Ten widok przestał działać"),
+  );
   let delayed = 0;
   const errors: string[] = [];
   await Promise.all(
@@ -27,7 +36,7 @@ test("a page script that loads late does not break hydration", async ({ context 
       const page = await context.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
       await openSite(page, "open");
-      await page.route("**/app/error-*.js", async (route) => {
+      await page.route((url) => late.some((name) => url.pathname.endsWith(`/${name}`)), async (route) => {
         delayed++;
         await new Promise((resolve) => setTimeout(resolve, 250));
         await route.fallback();
@@ -37,7 +46,7 @@ test("a page script that loads late does not break hydration", async ({ context 
       await page.close();
     }),
   );
-  expect(delayed).toBeGreaterThanOrEqual(pages); // the script still has the name we look for
+  expect(delayed).toBeGreaterThanOrEqual(pages); // the script was found and is still loaded
   expect(errors).toEqual([]);
 });
 
@@ -132,4 +141,51 @@ test("a list longer than one page loads the rest", async ({ page }) => {
   await page.getByRole("button", { name: "Pokaż więcej" }).click();
   await expect(page.getByText("plik-2.pdf")).toBeVisible();
   await expect(page.getByText("plik-1.pdf")).toBeVisible();
+});
+
+test("the default chat mode is kept, and reaches a tab that is already open", async ({ context }) => {
+  const sent: boolean[] = [];
+  const api: Api = {
+    "GET /api/documents": json({ items: [document(1)], next_cursor: null }),
+    "POST /api/chat": (route) => {
+      sent.push(route.request().postDataJSON().agent);
+      return json({ detail: "dość" }, 500)(route);
+    },
+  };
+  const agentButton = (page: Page) => page.getByRole("button", { name: "Agent", exact: true });
+  const chat = await context.newPage();
+  const settings = await context.newPage();
+  await openSite(chat, "open", api);
+  await openSite(settings, "open", api);
+  await chat.goto("/");
+  await expect(agentButton(chat)).toHaveAttribute("aria-pressed", "true");
+
+  await settings.goto("/settings/");
+  await settings.getByRole("button", { name: /^Tryb RAG/ }).click();
+  await expect(agentButton(chat)).toHaveAttribute("aria-pressed", "false");
+
+  await chat.reload();
+  await expect(agentButton(chat)).toHaveAttribute("aria-pressed", "false");
+  const question = chat.getByRole("textbox", { name: "Pytanie o dokumenty" });
+  await expect(question).toHaveAttribute("placeholder", /Zadaj pytanie/);
+  await question.fill("Ile mam dni?");
+  await question.press("Enter");
+  await agentButton(chat).click(); // this chat only
+  await question.fill("A teraz?");
+  await expect(chat.getByRole("button", { name: "Wyślij", exact: true })).toBeEnabled();
+  await question.press("Enter");
+  await expect.poll(() => sent).toEqual([false, true]);
+});
+
+test("the menu opens a page and marks it, and a wrong address says so", async ({ page }) => {
+  await openSite(page, "open");
+  await page.goto("/");
+  const documents = page.getByRole("link", { name: "Dokumenty" });
+  await documents.click();
+  await expect(page.getByRole("heading", { name: "Dokumenty" })).toBeVisible();
+  await expect(documents).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Asystent" })).not.toHaveAttribute("aria-current");
+
+  await page.goto("/nie-ma");
+  await expect(page.getByRole("heading", { name: "Nie ma takiej strony" })).toBeVisible();
 });

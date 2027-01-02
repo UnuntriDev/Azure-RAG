@@ -1,6 +1,6 @@
 # Frontend
 
-Next.js 15 (App Router), TypeScript, Tailwind v4, shadcn/ui and React Query.
+Next.js 16 (App Router), TypeScript, Tailwind v4, shadcn/ui and React Query.
 UI for the [Azure RAG Knowledge Assistant](../README.md).
 
 ## Run
@@ -45,7 +45,7 @@ NEXT_PUBLIC_MAX_UPLOAD_MB=50
 
 ```bash
 npm run lint
-npm test               # citation matching and the answer stream, Node.js 24+
+npm test               # citation matching and the answer stream, Node.js 26+
 npm run build          # also type-checks
 npm run test:e2e       # browser tests on the static build; once before: npx playwright install chromium
 ```

@@ -23,10 +23,17 @@ export function SourcesList({ sources, highlighted }: Props) {
   const [openItems, setOpenItems] = useState<Set<number>>(new Set());
   const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
+  const [seen, setSeen] = useState<Props["highlighted"]>(null);
+  if (highlighted !== seen) {
+    setSeen(highlighted);
+    if (highlightedIndex != null) {
+      setOuterOpen(true);
+      setOpenItems((prev) => new Set([...prev, highlightedIndex]));
+    }
+  }
+
   useEffect(() => {
     if (highlightedIndex == null) return;
-    setOuterOpen(true);
-    setOpenItems((prev) => new Set([...prev, highlightedIndex]));
     requestAnimationFrame(() => {
       setTimeout(() => {
         itemRefs.current.get(highlightedIndex)?.scrollIntoView({ behavior: "smooth", block: "center" });
