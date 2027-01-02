@@ -8,7 +8,7 @@ Terraform but has not been deployed.
 
 **Stack:** FastAPI + Postgres 16 (metadata) · Azure AI Search (hybrid BM25+vector) · Azure OpenAI
 (`gpt-4o-mini` or another chat deployment, `text-embedding-3-small` for embeddings) · Azure Blob ·
-Next.js 15 + shadcn/ui.
+Next.js 16 + shadcn/ui.
 
 ## Preview
 
@@ -29,7 +29,7 @@ the time of every answer. The documents are made up, and the blue captions are n
 
 ```mermaid
 flowchart TB
-    UI["Next.js 15<br/>frontend"]:::client
+    UI["Next.js 16<br/>frontend"]:::client
     Worker["worker<br/>parse → chunk → embed → index"]
 
     subgraph Backend["FastAPI backend"]
@@ -165,7 +165,7 @@ Migrations run on start. Upload a document and ask a question.
 ### Frontend hot-reload (optional)
 
 If you want live reload while editing the UI, start only the backend in Docker and run the frontend
-with Node.js 24 or newer. Port 3000 has to be free, because the backend accepts requests from that
+with Node.js 26 or newer. Port 3000 has to be free, because the backend accepts requests from that
 origin only.
 
 ```bash
@@ -286,7 +286,7 @@ The API returns citations as text, with a Polish label that depends on the forma
 azure-rag/
 ├── backend/            # FastAPI: routers, services (ingestion/retrieval/generation/agent/storage),
 │                       #   auth, worker (Redis queue), db, alembic, tests
-├── frontend/           # Next.js 15 App Router: app/, components/, lib/api.ts, types/api.ts
+├── frontend/           # Next.js 16 App Router: app/, components/, lib/api.ts, types/api.ts
 ├── infra/              # Terraform (Container Apps, Postgres, Redis, Key Vault, Static Web App) - see infra/README.md
 ├── .github/workflows/  # CI (lint, tests, migrations on Postgres, build, terraform); deploys run after CI passes
 ├── docs/azure-setup.md # az CLI steps to provision the Azure resources
@@ -295,7 +295,7 @@ azure-rag/
 
 ## Code quality
 
-These commands need [uv](https://docs.astral.sh/uv/) and Node.js 24 or newer.
+These commands need [uv](https://docs.astral.sh/uv/) and Node.js 26 or newer.
 
 - Backend (`backend/`): `uv run ruff check .` + `uv run ruff format .`
 - Tests (`backend/`): `uv run pytest`

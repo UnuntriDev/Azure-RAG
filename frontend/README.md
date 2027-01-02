@@ -1,6 +1,6 @@
 # Frontend
 
-Next.js 15 (App Router), TypeScript, Tailwind v4, shadcn/ui and React Query.
+Next.js 16 (App Router), TypeScript, Tailwind v4, shadcn/ui and React Query.
 UI for the [Azure RAG Knowledge Assistant](../README.md).
 
 ## Run
