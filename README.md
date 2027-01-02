@@ -23,7 +23,7 @@ citation you can open the original file, a PDF at the cited page. The interface 
 | Correct answers to questions the documents can answer | **32 of 32** |
 | Honest "not in the documents" | **8 of 8** |
 | Faithfulness to the sources (LLM judge) | **0.98** |
-| Median agent answer, 20 people at once on one 0.5 CPU replica | **3.5 s**, fastest possible 2.75 s |
+| Median agent answer, 20 people at once on one 0.5 CPU replica | **3.8 s**, fastest possible 2.75 s |
 
 The test set is small (40 questions, six files), quality was measured in classic mode, and the load test
 replaces Azure with fixed delays. [Method, full results and caveats](docs/measurements.md).

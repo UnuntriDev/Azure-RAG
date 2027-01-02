@@ -62,19 +62,19 @@ With these delays the fastest possible answer takes 2.75 s. Median answer, on on
 
 | People chatting at once | Agent (the default) | Classic mode |
 |---|---|---|
-| 10 | 2.8 - 3.0 s | 2.8 s |
-| 20 | 3.5 s | 2.8 s |
-| 40 | 6.9 - 7.7 s | 3.6 - 3.8 s |
-| 80 (one run) | 13.8 s | 7.5 s |
+| 10 | 2.8 - 3.0 s | 2.8 - 3.2 s |
+| 20 | 3.8 s | 2.8 - 3.0 s |
+| 40 | 7.2 - 7.6 s | 3.1 - 3.4 s |
+| 80 | 12.2 - 13.2 s | 5.4 - 6.8 s |
 
-No answer and no request for the document list failed. The ranges come from three runs on one day;
-on other days classic mode took up to almost three times as long.
+No answer and no request for the document list failed. The ranges come from three runs on
+2 January 2027; on other days classic mode took up to almost three times as long.
 
-The limit is the CPU: roughly 100 ms per 100-token answer with the agent and 55 ms in classic mode,
+The limit is the CPU: roughly 115 ms per 100-token answer with the agent and 65 ms in classic mode,
 counting everything the replica does meanwhile.
 Terraform adds a replica at 20 requests at once, up to three. That number was set before this test,
-and it fits: with the agent, 20 people wait 0.8 s longer than the fastest possible and 40 people
-4 to 5 s. Here the agent searches once per question; more searches cost more. Azure's own limits
+and it fits: with the agent, 20 people wait about 1 s longer than the fastest possible and 40 people
+4.5 to 5 s. Here the agent searches once per question; more searches cost more. Azure's own limits
 (tokens per minute) are not part of this test.
 
 ```bash
