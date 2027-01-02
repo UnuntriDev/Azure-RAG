@@ -3,7 +3,7 @@
 - {"event": "tool", "data": {"name": "search_documents"}} a tool was called (agent mode)
 - {"event": "delta", "data": {"content": "tok"}}          part of the answer
 - {"event": "sources", "data": [<Source>, ...]}            after the whole answer
-- {"event": "done", "data": {"latency_ms": 123}}          the answer is complete and saved
+- {"event": "done", "data": {"latency_ms": 123, "message_id": "..."}}  the answer is saved
 - {"event": "error", "data": {"detail": "..."}}           something failed
 """
 
@@ -31,7 +31,7 @@ from app.dependencies import get_openai_client, get_search_client
 from app.observability.tracer import Tracer
 from app.pagination import paginate
 from app.rate_limit import CHAT_LIMIT, limiter
-from app.schemas.chat import ChatRequest, ConversationDetail, ConversationRead
+from app.schemas.chat import ChatRequest, ConversationDetail, ConversationRead, RatingRequest
 from app.schemas.pagination import CursorPage
 from app.schemas.query import Source
 from app.services.agent.graph import AGENT_RECURSION_LIMIT, build_agent, chat_model
@@ -171,6 +171,7 @@ async def chat(
         )
         full_answer = ""
         cut_off = False
+        answer_id = uuid.uuid4()  # chosen here, so the client can be told which message to rate
         chunks: list[dict] = []
         save_task: asyncio.Task[bool] | None = None
 
@@ -182,6 +183,7 @@ async def chat(
                 _save_answer(
                     conv_id,
                     Message(
+                        id=answer_id,
                         conversation_id=conv_id,
                         role="assistant",
                         content=full_answer,
@@ -307,7 +309,7 @@ async def chat(
             latency_ms = int((time.perf_counter() - start) * 1000)
             save_task = start_save()
             if await asyncio.shield(save_task):
-                yield _sse("done", {"latency_ms": latency_ms})
+                yield _sse("done", {"latency_ms": latency_ms, "message_id": str(answer_id)})
             else:
                 yield _sse("error", {"detail": "Nie udało się zapisać odpowiedzi."})
 
@@ -373,4 +375,27 @@ async def delete_conversation(
     if not conv or not owns(conv, user_id):
         raise HTTPException(status_code=404, detail="Konwersacja nie istnieje.")
     await db.delete(conv)
+    await db.commit()
+
+
+@router.put("/messages/{message_id}/rating", status_code=204)
+async def rate_answer(
+    message_id: uuid.UUID,
+    req: RatingRequest,
+    db: AsyncSession = Depends(get_db),
+    user_id: str | None = Depends(get_current_user),
+) -> None:
+    own_conversations = select_owned(Conversation, user_id).with_only_columns(Conversation.id)
+    rated = await db.scalar(
+        update(Message)
+        .where(
+            Message.id == message_id,
+            Message.role == "assistant",
+            Message.conversation_id.in_(own_conversations),
+        )
+        .values(rating=req.rating)
+        .returning(Message.id)
+    )
+    if rated is None:
+        raise HTTPException(status_code=404, detail="Wiadomość nie istnieje.")
     await db.commit()

@@ -1,13 +1,13 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, FileText, Loader2, Sparkles } from "lucide-react";
+import { AlertCircle, ExternalLink, FileText, Loader2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { DocumentAnalysisDialog } from "@/components/DocumentAnalysisDialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { DeleteButton } from "@/components/ui/delete-button";
 import { LoadMoreButton, usePagedList } from "@/components/ui/paged-list";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,7 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, originalFile } from "@/lib/api";
 import { isIndexing, type DocumentStatus } from "@/types/api";
 
 const STATUS: Record<
@@ -97,17 +97,18 @@ export function DocumentList() {
         <TableRow>
           <TableHead>Plik</TableHead>
           <TableHead>Status</TableHead>
-          <TableHead className="text-right">Fragmenty</TableHead>
-          <TableHead>Dodano</TableHead>
+          <TableHead className="hidden text-right sm:table-cell">Fragmenty</TableHead>
+          <TableHead className="hidden sm:table-cell">Dodano</TableHead>
           <TableHead className="w-20" />
         </TableRow>
       </TableHeader>
       <TableBody>
         {data.map((doc) => {
           const cfg = STATUS[doc.status];
+          const original = originalFile(doc.id, doc.filename);
           return (
             <TableRow key={doc.id}>
-              <TableCell className="font-medium">{doc.filename}</TableCell>
+              <TableCell className="font-medium whitespace-normal wrap-anywhere">{doc.filename}</TableCell>
               <TableCell>
                 <Badge
                   variant={cfg.destructive ? "destructive" : "secondary"}
@@ -118,11 +119,11 @@ export function DocumentList() {
                 </Badge>
                 {/* Visible text: a tooltip never reaches touch and keyboard users. */}
                 {doc.error_message && (
-                  <p className="mt-1 max-w-[16rem] text-xs text-destructive">{doc.error_message}</p>
+                  <p className="mt-1 max-w-[16rem] text-xs whitespace-normal text-destructive">{doc.error_message}</p>
                 )}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{doc.chunk_count ?? "-"}</TableCell>
-              <TableCell className="text-muted-foreground">{fmtDate(doc.created_at)}</TableCell>
+              <TableCell className="hidden text-right tabular-nums sm:table-cell">{doc.chunk_count ?? "-"}</TableCell>
+              <TableCell className="hidden text-muted-foreground sm:table-cell">{fmtDate(doc.created_at)}</TableCell>
               <TableCell>
                 <div className="flex items-center justify-end gap-1">
                   {doc.status === "indexed" && (
@@ -136,6 +137,16 @@ export function DocumentList() {
                       <Sparkles className="size-4" />
                     </Button>
                   )}
+                  <a
+                    href={original.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${original.label} ${doc.filename}`}
+                    title={original.label}
+                    className={buttonVariants({ variant: "ghost", size: "icon" })}
+                  >
+                    <ExternalLink className="size-4" />
+                  </a>
                   <DeleteButton
                     label={`Usuń ${doc.filename}`}
                     question={`Usunąć dokument „${doc.filename}”?`}

@@ -1,6 +1,7 @@
 """Integration tests: /api/chat conversation CRUD (not the SSE stream)."""
 
 import uuid
+from datetime import UTC, datetime
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,3 +69,26 @@ async def test_delete_conversation(client: AsyncClient, db_session: AsyncSession
 async def test_delete_conversation_not_found(client: AsyncClient):
     resp = await client.delete(f"/api/chat/{uuid.uuid4()}")
     assert resp.status_code == 404
+
+
+async def test_rating_an_answer(client: AsyncClient, db_session: AsyncSession):
+    conv = await _insert_conv(db_session, with_messages=2)
+    conv.updated_at = datetime(2020, 1, 1, tzinfo=UTC)
+    await db_session.commit()
+
+    async def saved() -> tuple[dict, dict]:
+        body = (await client.get(f"/api/chat/{conv.id}")).json()
+        return body, {m["role"]: m for m in body["messages"]}
+
+    before, messages = await saved()
+
+    async def rate(role: str, rating: str | None) -> int:
+        url = f"/api/chat/messages/{messages[role]['id']}/rating"
+        return (await client.put(url, json={"rating": rating})).status_code
+
+    for rating in ("up", "down", None):
+        assert await rate("assistant", rating) == 204
+        assert (await saved())[1]["assistant"]["rating"] == rating
+    assert await rate("user", "up") == 404
+    after, _ = await saved()
+    assert after == before  # also: rating does not move the conversation up the list

@@ -6,13 +6,19 @@ from typing import BinaryIO
 
 from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 from azure.storage.blob import ContentSettings
-from azure.storage.blob.aio import BlobServiceClient
+from azure.storage.blob.aio import BlobServiceClient, StorageStreamDownloader
 
 from app.config import Settings
 
 _OP_TIMEOUT = 60  # seconds
-# The SDK reads anything up to this size into memory in one piece and sends the rest in 4 MB blocks.
-_SINGLE_PUT_BYTES = 4 * 1024 * 1024
+# A piece of a file is held in memory whole. Each download to a slow browser keeps several of them,
+# so they are small: with 4 MB pieces 40 stalled downloads took almost 1 GB.
+_DOWNLOAD_PIECE_BYTES = 256 * 1024
+_PIECES = {
+    "max_single_put_size": 4 * 1024 * 1024,
+    "max_single_get_size": _DOWNLOAD_PIECE_BYTES,
+    "max_chunk_get_size": _DOWNLOAD_PIECE_BYTES,
+}
 _ensured: set[str] = set()  # containers this process has already created or found
 
 
@@ -29,7 +35,7 @@ def blob_name_for(document_id: uuid.UUID, filename: str = "") -> str:
 def make_blob_service_client(settings: Settings) -> BlobServiceClient:
     if settings.azure_storage_connection_string:
         return BlobServiceClient.from_connection_string(
-            settings.azure_storage_connection_string, max_single_put_size=_SINGLE_PUT_BYTES
+            settings.azure_storage_connection_string, **_PIECES
         )
 
     from app.azure_credential import get_azure_credential
@@ -37,7 +43,7 @@ def make_blob_service_client(settings: Settings) -> BlobServiceClient:
     return BlobServiceClient(
         settings.azure_storage_account_url,
         credential=get_azure_credential(),
-        max_single_put_size=_SINGLE_PUT_BYTES,
+        **_PIECES,
     )
 
 
@@ -67,9 +73,19 @@ async def upload_file(
     )
 
 
-async def download_file(client: BlobServiceClient, container: str, blob_name: str) -> bytes:
+async def open_file(
+    client: BlobServiceClient, container: str, blob_name: str
+) -> StorageStreamDownloader[bytes]:
+    """Start a download: `size` is known at once, `chunks()` fetches the file piece by piece.
+
+    Raises ResourceNotFoundError if there is no such file.
+    """
     blob = client.get_blob_client(container=container, blob=blob_name)
-    stream = await blob.download_blob(timeout=_OP_TIMEOUT)
+    return await blob.download_blob(timeout=_OP_TIMEOUT)
+
+
+async def download_file(client: BlobServiceClient, container: str, blob_name: str) -> bytes:
+    stream = await open_file(client, container, blob_name)
     return await stream.readall()
 
 

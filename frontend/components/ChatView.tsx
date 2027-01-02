@@ -24,6 +24,7 @@ import { toast } from "sonner";
 
 import { ConversationHistory } from "@/components/ConversationHistory";
 import { MessageContent } from "@/components/MessageContent";
+import { RateAnswer } from "@/components/RateAnswer";
 import { SourcesList } from "@/components/SourcesList";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
@@ -175,7 +176,14 @@ export function ChatView() {
     setProgress(0);
     try {
       const doc = await api.uploadDocument(file, setProgress);
-      toast.success(`Wgrano „${doc.filename}”. Trwa indeksowanie.`);
+      if (doc.duplicate_of) {
+        toast.warning(
+          `Ten sam plik jest już wgrany jako „${doc.duplicate_of}”. Kopia zajmie miejsce w wynikach, więc jedną warto usunąć.`,
+          { duration: 10_000 }, // the only place that says so
+        );
+      } else {
+        toast.success(`Wgrano „${doc.filename}”. Trwa indeksowanie.`);
+      }
       setAttachedIds((prev) => [...prev, doc.id]);
       queryClient.invalidateQueries({ queryKey: ["documents"] });
     } catch (e) {
@@ -231,10 +239,12 @@ export function ChatView() {
       replaceMessages(
         conv.messages.map((m) => ({
           id: m.id,
+          serverId: m.id,
           role: m.role,
           content: m.content,
           sources: m.sources,
           latencyMs: m.latency_ms,
+          rating: m.rating,
         })),
       );
       setConversationId(conv.id);
@@ -528,12 +538,20 @@ export function ChatView() {
                             )}
                           </div>
                         )}
-                        {msg.latencyMs != null && (
-                          <span className="text-xs text-muted-foreground">{msg.latencyMs} ms</span>
+                        {(msg.latencyMs != null || msg.serverId) && (
+                          <div className="flex items-center gap-2">
+                            {msg.latencyMs != null && (
+                              <span className="text-xs text-muted-foreground">{msg.latencyMs} ms</span>
+                            )}
+                            {msg.serverId && (
+                              <RateAnswer messageId={msg.serverId} initialRating={msg.rating ?? null} />
+                            )}
+                          </div>
                         )}
                         {msg.sources && msg.sources.length > 0 && (
                           <SourcesList
                             sources={msg.sources}
+                            answer={msg.content}
                             highlighted={highlightedCites[msg.id] ?? null}
                           />
                         )}

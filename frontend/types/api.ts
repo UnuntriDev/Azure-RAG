@@ -24,6 +24,7 @@ export interface DocumentUploadResponse {
   id: string;
   filename: string;
   status: DocumentStatus;
+  duplicate_of: string | null; // name of a document with exactly the same content
 }
 
 export interface Source {
@@ -63,12 +64,15 @@ export interface PromptVersion {
   default: boolean;
 }
 
+export type Rating = "up" | "down";
+
 export interface MessageRead {
   id: string;
   role: "user" | "assistant";
   content: string;
   sources: Source[] | null;
   latency_ms: number | null;
+  rating: Rating | null;
   created_at: string;
 }
 
@@ -106,5 +110,5 @@ export type ChatSSEEvent =
   | { event: "tool"; data: { name: string } }
   | { event: "delta"; data: { content: string } }
   | { event: "sources"; data: Source[] }
-  | { event: "done"; data: { latency_ms: number } }
+  | { event: "done"; data: { latency_ms: number; message_id: string } }
   | { event: "error"; data: { detail: string } };

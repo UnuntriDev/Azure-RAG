@@ -45,6 +45,8 @@ _METRIC_KEYS = [
     "context_precision",
     "context_recall",
 ]
+# `hit` is not here: the search never sees the prompt, so a change in it is not the prompt's doing.
+_COMPARED_KEYS = ("correct", "refusal")
 
 
 async def _index_corpus(settings: Settings, search) -> None:
@@ -149,34 +151,54 @@ async def run(search, prompt_version: str = PROMPT_VERSION) -> dict:
         "results": rows,
     }
 
-    _REPORTS_DIR.mkdir(exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-    out_path = _REPORTS_DIR / f"eval_{prompt_version}_{stamp}.json"
-    out_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    _print_summary(report, out_path)
+    _print_summary(report, save_report(f"eval_{prompt_version}", report))
     return report
 
 
+def save_report(name: str, data: dict | list) -> Path:
+    _REPORTS_DIR.mkdir(exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    out_path = _REPORTS_DIR / f"{name}_{stamp}.json"
+    out_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return out_path
+
+
+def lost_and_gained(base: list[dict], other: list[dict]) -> tuple[list[str], list[str]]:
+    """Questions that only `base` got right, and those that only `other` did."""
+    lost, gained = [], []
+    for before, after in zip(base, other, strict=True):
+        for key in _COMPARED_KEYS:
+            if key in before and before[key] != after[key]:
+                changed = lost if after[key] < before[key] else gained
+                changed.append(f"{key}: {before['question']}")
+    return lost, gained
+
+
 async def evaluate(versions: list[str]) -> None:
-    """Score one or more prompt versions against the golden set and diff their aggregates."""
+    """Score prompt versions against the golden set and compare the others with the first one."""
     async with _corpus_index() as search:
         reports = [await run(search, v) for v in versions]
-    if len(versions) == 1:
-        return
+    if len(reports) > 1:
+        _print_comparison(reports)
+
+
+def _print_comparison(reports: list[dict]) -> None:
+    versions = [r["prompt_version"] for r in reports]
     print("\n" + "=" * 60)
-    print(f"PORÓWNANIE PROMPTÓW: {', '.join(versions)}\n")
-    header = f"{'metryka':<20}" + "".join(f"{v:>10}" for v in versions)
-    print(header)
+    print(f"PORÓWNANIE PROMPTÓW: {', '.join(versions)}")
+    for version, report in zip(versions[1:], reports[1:], strict=True):
+        lost, gained = lost_and_gained(reports[0]["results"], report["results"])
+        print(f"\n{version} względem {versions[0]}")
+        for label, questions in (("Stracone", lost), ("Zyskane", gained)):
+            print(f"  {label}: {len(questions) or 'brak'}")
+            for question in questions:
+                print(f"    {question}")
+    header = f"{'średnia':<20}" + "".join(f"{v:>10}" for v in versions)
+    print(f"\n{header}")
     print("-" * len(header))
     for k in _METRIC_KEYS:
-        row = f"{k:<20}" + "".join(f"{r['aggregate'][k]:>10}" for r in reports)
-        print(row)
-    means = [sum(r["aggregate"].values()) / len(_METRIC_KEYS) for r in reports]
-    best = versions[means.index(max(means))]
-    print("-" * len(header))
-    print(f"{'ŚREDNIA ŁĄCZNA':<20}" + "".join(f"{m:>10.3f}" for m in means))
-    print(f"\nNajwyższa średnia: {best}")
+        print(f"{k:<20}" + "".join(f"{r['aggregate'][k]:>10}" for r in reports))
+    print("\nOd faithfulness w dół ocenia model: te wyniki wahają się między uruchomieniami.")
 
 
 def _print_summary(report: dict, out_path: Path) -> None:
@@ -197,7 +219,7 @@ if __name__ == "__main__":
         "--prompt", default=PROMPT_VERSION, choices=PROMPT_VERSIONS, help="prompt version to score"
     )
     group.add_argument(
-        "--compare", nargs="+", choices=PROMPT_VERSIONS, help="score & diff several versions"
+        "--compare", nargs="+", choices=PROMPT_VERSIONS, help="compare versions with the first one"
     )
     args = parser.parse_args()
 

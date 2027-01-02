@@ -1,8 +1,11 @@
 import asyncio
+import hashlib
 import logging
 import uuid
 from itertools import batched
+from urllib.parse import quote
 
+from azure.core.exceptions import AzureError, ResourceNotFoundError
 from azure.search.documents.aio import SearchClient
 from azure.storage.blob.aio import BlobServiceClient
 from fastapi import (
@@ -15,9 +18,11 @@ from fastapi import (
     Request,
     UploadFile,
 )
+from fastapi.responses import StreamingResponse
 from openai import AsyncAzureOpenAI
 from sqlalchemy import Text, cast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from app.auth import auth_deps, get_current_user, owns, select_owned
 from app.config import Settings, get_settings
@@ -26,7 +31,7 @@ from app.db.session import get_db
 from app.dependencies import get_blob_service, get_openai_client, get_search_client
 from app.middleware import DOCUMENTS_PREFIX, UPLOAD_ROUTE, upload_too_large
 from app.pagination import paginate
-from app.rate_limit import ANALYZE_LIMIT, UPLOAD_LIMIT, limiter
+from app.rate_limit import ANALYZE_LIMIT, FILE_LIMIT, UPLOAD_LIMIT, limiter
 from app.schemas.analysis import DocumentAnalysis
 from app.schemas.documents import DocumentRead, DocumentUploadResponse
 from app.schemas.pagination import CursorPage
@@ -34,7 +39,7 @@ from app.services.cache import invalidate_search_cache
 from app.services.generation.analyzer import analyze_document
 from app.services.ingestion.indexer import ingest_document, stale_documents
 from app.services.ingestion.parsers import validate_upload
-from app.services.storage.blob import blob_name_for, delete_file, upload_file
+from app.services.storage.blob import blob_name_for, delete_file, open_file, upload_file
 from app.services.storage.search import delete_document_chunks, fetch_document_chunks
 from app.worker import enqueue_ingestion
 
@@ -69,14 +74,32 @@ async def upload_document(
     if error:
         raise HTTPException(status_code=400, detail=error)
     await file.seek(0)
+    digest = await run_in_threadpool(hashlib.file_digest, file.file, "sha256")
+    content_hash = digest.hexdigest()
+    await file.seek(0)
 
     # id up-front so blob name and DB row share the same uuid
     doc_id = uuid.uuid4()
     container, blob_name = settings.azure_storage_container, blob_name_for(doc_id, filename)
     await upload_file(blob, container, blob_name, file.file, size)
 
-    db.add(Document(id=doc_id, filename=filename, status="pending", user_id=user_id))
     try:
+        duplicate_of = await db.scalar(
+            select_owned(Document, user_id)
+            .with_only_columns(Document.filename)
+            .where(Document.content_hash == content_hash, Document.status != "failed")
+            .order_by(Document.created_at.desc())
+            .limit(1)
+        )
+        db.add(
+            Document(
+                id=doc_id,
+                filename=filename,
+                status="pending",
+                user_id=user_id,
+                content_hash=content_hash,
+            )
+        )
         await db.commit()
     except Exception:
         # Without its row the file would belong to no one and nobody could delete it.
@@ -86,7 +109,9 @@ async def upload_document(
     enqueued = await enqueue_ingestion(doc_id)
     if not enqueued:
         background.add_task(ingest_document, doc_id)
-    return DocumentUploadResponse(id=doc_id, filename=filename, status="pending")
+    return DocumentUploadResponse(
+        id=doc_id, filename=filename, status="pending", duplicate_of=duplicate_of
+    )
 
 
 @router.get("", response_model=CursorPage[DocumentRead])
@@ -112,6 +137,56 @@ async def get_document(
     if doc is None or not owns(doc, user_id):
         raise HTTPException(status_code=404, detail="Dokument nie istnieje.")
     return doc
+
+
+# Seconds. The SDK retries a busy Azure for over a minute, in front of a blank tab.
+_OPEN_TIMEOUT = 15
+
+
+@router.get("/{document_id}/file", response_class=StreamingResponse)
+@limiter.limit(FILE_LIMIT)
+async def open_original(
+    request: Request,
+    document_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    blob: BlobServiceClient = Depends(get_blob_service),
+    settings: Settings = Depends(get_settings),
+    user_id: str | None = Depends(get_current_user),
+) -> StreamingResponse:
+    """The uploaded file itself: a PDF opens in the browser, anything else is downloaded."""
+    doc = await db.get(Document, document_id)
+    if doc is None or not owns(doc, user_id):
+        raise HTTPException(status_code=404, detail="Dokument nie istnieje.")
+    filename = doc.filename
+    await db.commit()  # ends the read: get_db stays open until the whole file is sent
+
+    blob_name = blob_name_for(document_id, filename)
+    try:
+        async with asyncio.timeout(_OPEN_TIMEOUT):
+            stream = await open_file(blob, settings.azure_storage_container, blob_name)
+    except ResourceNotFoundError as exc:
+        raise HTTPException(
+            status_code=404, detail="Oryginalny plik nie jest już dostępny."
+        ) from exc
+    except (AzureError, TimeoutError) as exc:
+        raise HTTPException(
+            status_code=502, detail="Nie udało się otworzyć pliku. Spróbuj ponownie."
+        ) from exc
+
+    # Only a PDF may open on this origin: an uploaded page shown as HTML would run as our own.
+    if blob_name.endswith(".pdf"):
+        media_type, disposition = "application/pdf", "inline"
+    else:
+        media_type, disposition = "application/octet-stream", "attachment"
+    return StreamingResponse(
+        stream.chunks(),
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"{disposition}; filename*=utf-8''{quote(filename, safe='')}",
+            "Content-Length": str(stream.size),
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.post("/{document_id}/analyze", response_model=DocumentAnalysis)

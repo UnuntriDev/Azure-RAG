@@ -117,7 +117,7 @@ async def client(
     with (
         patch("app.auth.AUTH_ENABLED", False),
         patch("app.auth._s", MagicMock(google_client_id="")),
-        patch("app.rate_limit.limiter", MagicMock(limit=lambda *a, **kw: lambda fn: fn)),
+        patch("app.rate_limit.limiter.enabled", False),
     ):
         from app.db.session import get_db
         from app.dependencies import get_blob_service, get_search_client

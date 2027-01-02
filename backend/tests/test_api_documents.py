@@ -1,15 +1,21 @@
 """Integration tests: /api/documents endpoints."""
 
+import asyncio
+import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from urllib.parse import unquote
 
 import pytest
+from azure.core.exceptions import ResourceNotFoundError, ServiceRequestError
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.db.models import Conversation, Document, Message, QueryLog
+from app.db.session import get_db
 
 
 async def _insert_doc(
@@ -186,3 +192,84 @@ async def test_upload_leaves_no_file_behind_when_the_database_fails(client: Asyn
     ):
         await client.post("/api/documents/upload", files={"file": ("a.csv", b"a,b\n1,2\n")})
     assert delete.await_args.args[2].endswith(".csv")
+
+
+@pytest.mark.parametrize(
+    ("owner", "status"), [("alice", "indexed"), ("alice", "failed"), ("bob", "indexed")]
+)
+async def test_upload_names_only_the_callers_own_copy(
+    client: AsyncClient, db_session: AsyncSession, owner: str, status: str
+):
+    body = b"a,b\n1,2\n"
+    doc = await _insert_doc(db_session, filename="old.csv", status=status, user_id=owner)
+    doc.content_hash = hashlib.sha256(body).hexdigest()
+    doc.created_at = datetime(2020, 1, 1, tzinfo=UTC)
+    await db_session.commit()
+    client._transport.app.dependency_overrides[get_current_user] = lambda: "alice"
+
+    async def duplicate_of(filename: str) -> str | None:
+        resp = await client.post("/api/documents/upload", files={"file": (filename, body)})
+        assert resp.status_code == 201
+        return resp.json()["duplicate_of"]
+
+    with (
+        patch("app.routers.documents.upload_file", AsyncMock()),
+        patch("app.routers.documents.enqueue_ingestion", AsyncMock(return_value=True)),
+    ):
+        expected = "old.csv" if (owner, status) == ("alice", "indexed") else None
+        assert await duplicate_of("new.csv") == expected
+        assert await duplicate_of("newer.csv") == "new.csv"  # the newest copy
+
+
+def _blob_download(client: AsyncClient) -> AsyncMock:
+    return client._transport.app.state.blob_client.get_blob_client.return_value.download_blob
+
+
+@pytest.mark.parametrize(
+    ("filename", "media_type", "disposition"),
+    [
+        ('Umowa "ąę"\r\nX-Evil: 1;.PDF', "application/pdf", "inline"),
+        ("<b>'日本'\r\nX-Evil: 1.pdf.csv", "application/octet-stream", "attachment"),
+    ],
+    ids=["pdf", "other"],
+)
+async def test_only_a_pdf_opens_in_the_browser(
+    client: AsyncClient, session_factory, filename, media_type, disposition
+):
+    async def chunks():
+        assert not db.in_transaction()  # a slow download must not hold a database connection
+        yield b"<script>"
+        yield b"</script>"
+
+    _blob_download(client).return_value = SimpleNamespace(size=17, chunks=chunks)
+    async with session_factory() as db:
+        client._transport.app.dependency_overrides[get_db] = lambda: db
+        doc = await _insert_doc(db, filename=filename)
+        resp = await client.get(f"/api/documents/{doc.id}/file")
+
+    assert resp.status_code == 200
+    assert resp.content == b"<script></script>"
+    assert resp.headers["Content-Type"] == media_type
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert resp.headers["Cache-Control"] == "private, no-store"
+    kind, name = resp.headers["Content-Disposition"].split("; filename*=utf-8''")
+    assert (kind, unquote(name)) == (disposition, filename)
+    assert name.isascii() and not set(name) & set("\r\n\"';")
+
+
+async def test_original_that_cannot_be_opened(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch
+):
+    doc = await _insert_doc(db_session)
+
+    async def status(download) -> int:
+        _blob_download(client).side_effect = download
+        return (await client.get(f"/api/documents/{doc.id}/file")).status_code
+
+    async def never_answers(**_):
+        await asyncio.Event().wait()
+
+    assert await status(ResourceNotFoundError("gone")) == 404
+    assert await status(ServiceRequestError("busy")) == 502
+    monkeypatch.setattr("app.routers.documents._OPEN_TIMEOUT", 0.01)
+    assert await status(never_answers) == 502

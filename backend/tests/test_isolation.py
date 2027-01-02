@@ -86,7 +86,8 @@ async def _insert(db, model, owner):
     row = model(id=uuid.uuid4(), user_id=owner, **FIELDS[model])
     db.add(row)
     if model is Conversation:
-        db.add(Message(conversation_id=row.id, role="user", content="secret"))
+        # The same id, so the paths below reach either row.
+        db.add(Message(id=row.id, conversation_id=row.id, role="assistant", content="secret"))
     await db.commit()
     return str(row.id)
 
@@ -120,9 +121,11 @@ async def test_owner_can_open_their_row(api, db_session, model):
     ("method", "path", "model"),
     [
         *(("GET", path, model) for model, path in SINGLE_ROW.items()),
+        ("GET", "/api/documents/{}/file", Document),
         ("POST", "/api/documents/{}/analyze", Document),
         ("DELETE", "/api/documents/{}", Document),
         ("DELETE", "/api/chat/{}", Conversation),
+        ("PUT", "/api/chat/messages/{}/rating", Conversation),
         ("POST", "/api/chat", Conversation),  # a message into an existing conversation
     ],
     ids=_by_name,
@@ -134,7 +137,7 @@ async def test_someone_elses_row_is_404_and_untouched(api, db_session, method, p
         method,
         path.format(row_id),
         headers=_as("bob"),
-        json={"question": "q", "conversation_id": row_id, "agent": False},
+        json={"question": "q", "conversation_id": row_id, "agent": False, "rating": "up"},
     )
     assert response.status_code == 404
     assert await _dump(db_session) == before

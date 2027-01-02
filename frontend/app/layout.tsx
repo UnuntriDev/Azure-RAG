@@ -19,7 +19,7 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Azure RAG Assistant",
+  title: "RAG Assistant",
   description: "Wgrywaj pliki PDF, Word, Excel i CSV i zadawaj pytania oparte na ich treści.",
 };
 
@@ -45,7 +45,8 @@ export default function RootLayout({
             </main>
           </AuthGuard>
         </Providers>
-        <Toaster richColors position="top-center" />
+        {/* On a phone, above the question box: lower down it covers the send button. */}
+        <Toaster richColors mobileOffset={{ bottom: 208 }} />
       </body>
     </html>
   );

@@ -1,7 +1,6 @@
 "use client";
 
 import { ChevronDown, LogOut, Settings } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -123,16 +122,9 @@ export function Header() {
       <div className="mx-auto grid w-full max-w-5xl grid-cols-[1fr_auto_1fr] items-center px-2 py-3 sm:px-4">
         <Link
           href="/"
-          className="justify-self-start transition-opacity hover:opacity-80"
+          className="justify-self-start text-xs leading-tight font-semibold transition-opacity hover:opacity-80 sm:text-lg"
         >
-          <Image
-            src="/logo_azure.png"
-            alt="Azure RAG Assistant"
-            width={288}
-            height={192}
-            className="h-10 w-auto object-contain sm:h-20"
-            priority
-          />
+          RAG Assistant
         </Link>
         <nav aria-label="Główna nawigacja" className="flex items-center gap-0.5 text-xs sm:gap-1 sm:text-sm">
           {NAV.map(({ href, label }) => {

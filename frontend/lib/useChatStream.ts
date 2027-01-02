@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
-import type { ChatRequest, Source } from "@/types/api";
+import type { ChatRequest, Rating, Source } from "@/types/api";
 
 export interface ChatMessage {
-  id: string;
+  id: string; // stays the same when the server's id arrives: React keys depend on it
+  serverId?: string; // missing until the server confirms the answer
   role: "user" | "assistant";
   content: string;
   sources?: Source[] | null;
   latencyMs?: number | null;
+  rating?: Rating | null;
   streaming?: boolean;
   toolActivity?: string | null; // friendly label of the tool the agent is currently running
   failure?: { reason: string; request: ChatRequest }; // the answer is missing or incomplete
@@ -79,7 +81,7 @@ export function useChatStream({ onConversationId }: Options) {
           // The first token means the tool phase is over.
           onDelta: (text) => patch((m) => ({ content: m.content + text, toolActivity: null })),
           onSources: (sources) => patch(() => ({ sources })),
-          onDone: (latencyMs) => patch(() => ({ latencyMs })),
+          onDone: (latencyMs, serverId) => patch(() => ({ latencyMs, serverId })),
         },
         controller.signal,
       );

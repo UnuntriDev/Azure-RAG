@@ -4,7 +4,7 @@ import pytest
 
 from app.eval import metrics
 from app.eval.golden_set import GOLDEN, GoldenQuestion
-from app.eval.runner import CORPUS_DIR
+from app.eval.runner import CORPUS_DIR, lost_and_gained
 from app.services.generation.prompts import NOT_FOUND_MESSAGE
 from app.services.ingestion.chunker import chunk_segments
 from app.services.ingestion.parsers import parse_document
@@ -92,3 +92,19 @@ _UNANSWERED = next(q for q in GOLDEN if not q.evidence)
 )
 def test_correct_rewards_the_right_value_and_an_honest_refusal(question, answer, score):
     assert metrics.correct(question, answer) == score
+
+
+def test_a_comparison_reports_a_lost_question_even_when_the_means_go_up():
+    base = [
+        {"question": "a", "correct": 1.0, "faithfulness": 0.5},
+        {"question": "b", "correct": 0.0, "faithfulness": 0.5},
+        {"question": "c", "correct": 0.0, "faithfulness": 0.5},
+        {"question": "d", "refusal": 1.0},
+    ]
+    other = [
+        {"question": "a", "correct": 0.0, "faithfulness": 1.0},
+        {"question": "b", "correct": 1.0, "faithfulness": 1.0},
+        {"question": "c", "correct": 1.0, "faithfulness": 1.0},
+        {"question": "d", "refusal": 1.0},
+    ]
+    assert lost_and_gained(base, other) == (["correct: a"], ["correct: b", "correct: c"])
