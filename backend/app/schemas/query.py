@@ -15,7 +15,7 @@ class QueryRequest(BaseModel):
 
 
 class Source(BaseModel):
-    """One retrieved chunk surfaced to the UI (expandable fragment + score)."""
+    """One retrieved chunk, shown as a source of the answer."""
 
     document_id: uuid.UUID
     filename: str

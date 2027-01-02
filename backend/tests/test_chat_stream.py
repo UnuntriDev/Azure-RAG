@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -82,9 +83,13 @@ async def test_answer_is_saved_before_done(sessions):
     async with sessions() as db:
         names = []
         async for event in await _start(db, _tokens("Ala ", "ma")):
-            names.append(_parse(event)[0])
-            if names[-1] == "done":
+            name, data = _parse(event)
+            names.append(name)
+            if name == "done":
                 assert await _answers(sessions) == [("Ala ma", 1)]
+                async with sessions() as check:  # the id the client will rate
+                    saved = await check.get(Message, uuid.UUID(data["message_id"]))
+                assert saved.content == "Ala ma"
     assert names == ["conversation", "delta", "delta", "sources", "done"]
 
 

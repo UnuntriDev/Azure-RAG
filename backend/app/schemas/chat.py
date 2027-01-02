@@ -1,9 +1,12 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.query import Question
+
+Rating = Literal["up", "down"]
 
 
 class ChatRequest(BaseModel):
@@ -26,7 +29,12 @@ class MessageRead(BaseModel):
     content: str
     sources: list[dict] | None = None
     latency_ms: int | None = None
+    rating: Rating | None = None
     created_at: datetime
+
+
+class RatingRequest(BaseModel):
+    rating: Rating | None  # None takes the rating back
 
 
 class ConversationRead(BaseModel):

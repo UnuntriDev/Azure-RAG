@@ -20,3 +20,5 @@ class DocumentUploadResponse(BaseModel):
     id: uuid.UUID
     filename: str
     status: str
+    # Name of a document the caller already has with exactly the same content.
+    duplicate_of: str | None = None
