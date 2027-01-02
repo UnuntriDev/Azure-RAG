@@ -19,13 +19,16 @@ const conversation: ConversationRead = { id: "c1", title: "Pytanie o umowę", cr
 test("a page script that loads late does not break hydration", async ({ context }) => {
   // Without the Suspense boundary in app/layout.tsx about one load in five failed.
   test.slow(); // 24 pages at once take longer than the usual limit on two cores
+  const pages = 24;
+  let delayed = 0;
   const errors: string[] = [];
   await Promise.all(
-    Array.from({ length: 24 }, async () => {
+    Array.from({ length: pages }, async () => {
       const page = await context.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
       await openSite(page, "open");
       await page.route("**/app/error-*.js", async (route) => {
+        delayed++;
         await new Promise((resolve) => setTimeout(resolve, 250));
         await route.fallback();
       });
@@ -34,6 +37,7 @@ test("a page script that loads late does not break hydration", async ({ context 
       await page.close();
     }),
   );
+  expect(delayed).toBeGreaterThanOrEqual(pages); // the script still has the name we look for
   expect(errors).toEqual([]);
 });
 
